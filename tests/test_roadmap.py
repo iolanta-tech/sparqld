@@ -2,24 +2,25 @@
 
 import json
 import time
-from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 from serving import ROOT, SERVER_LOG_NAME, WAIT_SECONDS, _query, _serve
 
-from docs_macros.roadmap import (
-    ROADMAP_QUERY,
-    RoadmapMacro,
-    render_roadmap,
-    roadmap,
-)
-from docs_macros.roadmap.nodes import Bug, Goal, Position, PrerequisiteState, Task
-from docs_macros.roadmap.render import _roadmap
+from mkdocs_macros_sparqld.macros import SparqldMacros
 from mkdocs_macros_sparqld.render import SelectResult
+from mkdocs_macros_sparqld.roadmap.nodes import (
+    Bug,
+    Goal,
+    Position,
+    PrerequisiteState,
+    Task,
+)
+from mkdocs_macros_sparqld.roadmap.render import _roadmap, render_roadmap
 from mkdocs_macros_sparqld.table import SelectBindings
 
+ROADMAP_QUERY = 'docs/queries/roadmap.rq'
 NODE = 'roadmap_item'
 TITLE = 'title'
 BLOCKER = 'blocker'
@@ -353,39 +354,18 @@ def test_prerequisite_states_use_stadium_shape() -> None:
     assert '(["Release fixes the issue"])' in rendered
 
 
-@pytest.mark.parametrize(
-    'render',
-    [
-        lambda query: roadmap(query, 'urn:roadmap:mission'),
-        lambda query: RoadmapMacro(Mock(macros={'stored_sparql': query})).render('urn:roadmap:mission'),
-    ],
-    ids=['helper', 'macro'],
-)
-def test_queries_before_rendering(
-    bindings: SelectBindings,
-    render: Callable[[Callable[[str], SelectBindings]], str],
-) -> None:
-    """Roadmap entry points execute their stored query internally."""
-
-    query = Mock(return_value=bindings)
-    assert render(query) == render_roadmap(bindings, 'urn:roadmap:mission')
-    query.assert_called_once_with(ROADMAP_QUERY)
+def test_macro_queries_and_scopes(bindings: SelectBindings) -> None:
+    macro = object.__new__(SparqldMacros)
+    macro.stored_sparql = Mock(return_value=bindings)
+    assert macro.roadmap_mermaid('queries/roadmap.rq', 'c') == render_roadmap(bindings, 'c')
+    macro.stored_sparql.assert_called_once_with('queries/roadmap.rq')
 
 
-def test_helper_requires_select_bindings() -> None:
-    """Non-SELECT query results produce a build error."""
-
-    with pytest.raises(TypeError):
-        roadmap(Mock(return_value='ASK bindings'))
-
-
-def test_macro_accepts_target_iri(bindings: SelectBindings) -> None:
-    """The MkDocs macro forwards its target IRI to the scoped renderer."""
-    query = Mock(return_value=bindings)
-    macro = RoadmapMacro(Mock(macros={'stored_sparql': query}))
-    rendered = macro.render('c')
-    assert 'The mission outcome' not in rendered
-    query.assert_called_once_with(ROADMAP_QUERY)
+def test_macro_requires_select_bindings() -> None:
+    macro = object.__new__(SparqldMacros)
+    macro.stored_sparql = Mock(return_value='ASK bindings')
+    with pytest.raises(TypeError, match='SELECT bindings'):
+        macro.roadmap_mermaid('queries/roadmap.rq')
 
 
 @pytest.mark.parametrize(
