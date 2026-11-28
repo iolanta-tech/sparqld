@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 from mkdocs_macros_sparqld import render
 from mkdocs_macros_sparqld.configuration import configure
+from mkdocs_macros_sparqld.roadmap.render import render_roadmap
 from mkdocs_macros_sparqld.server import (
     ensure_endpoint,
     run_query,
@@ -58,6 +59,13 @@ class SparqldMacros:
         """Run a `.rq` file relative to the MkDocs project root."""
         return _execute(_project_file(self._project_dir, path).read_text())
 
+    def roadmap_mermaid(self, path: str, target_iri: str | None = None) -> str:
+        """Render a stored roadmap SELECT query as a Mermaid flowchart."""
+        bindings = self.stored_sparql(path)
+        if not isinstance(bindings, SelectBindings):
+            raise TypeError('The roadmap query must return SELECT bindings')
+        return render_roadmap(bindings, target_iri)
+
     def sparql_table(
         self,
         rows: SelectBindings | list[dict[str, str]],
@@ -71,6 +79,7 @@ def define_env(env: Any) -> None:
     macros = SparqldMacros(env)
     env.macro(macros.sparql)
     env.macro(macros.stored_sparql)
+    env.macro(macros.roadmap_mermaid)
     env.filter(macros.sparql_table)
 
 
