@@ -21,4 +21,4 @@ mark prerequisite states. Arrows to the mission show contributions to an
 enduring direction. Decision options sit beneath their issue heading. Fill color
 marks status. Open bugs are red. Tasks are open by default.
 
-{{ roadmap_mermaid("urn:sparqld:roadmap:mission") }}
+{{ roadmap_mermaid('docs/queries/roadmap.rq', 'urn:sparqld:roadmap:mission') }}
