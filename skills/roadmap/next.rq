@@ -1,0 +1,19 @@
+PREFIX pm: <https://vocab.methodandstructure.com/process-model#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX schema: <https://schema.org/>
+SELECT DISTINCT ?task ?title WHERE {
+  VALUES ?type { pm:Task pm:Goal <urn:sparqld:vocabulary:Bug> }
+  ?task a ?type; rdfs:label ?title .
+  OPTIONAL { ?task (pm:status|schema:creativeWorkStatus) ?status }
+  FILTER(!BOUND(?status) || ?status = <urn:roadmap:status:open> || ?status = "open")
+  FILTER(?task != <urn:sparqld:roadmap:mission>)
+  FILTER(!STRSTARTS(STR(?task), "https://github.com/") || !CONTAINS(STR(?task), "/issues/") || STRSTARTS(STR(?task), "https://github.com/iolanta-tech/sparqld/issues/"))
+  FILTER NOT EXISTS {
+    ?task ^<urn:sparqld:vocabulary:blocks> ?blocker .
+    FILTER NOT EXISTS {
+      ?blocker (pm:status|schema:creativeWorkStatus) ?blocker_status .
+      FILTER(?blocker_status = <urn:roadmap:status:closed> || ?blocker_status = "closed")
+    }
+  }
+}
+ORDER BY ?task
