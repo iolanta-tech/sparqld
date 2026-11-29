@@ -53,7 +53,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.89
       - run: cargo build --locked
       - run: cargo install tokei --version 12.1.2 --locked
-      - run: cargo install --git https://github.com/ktk/sq
+      - run: cargo install zazuko-sq
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
