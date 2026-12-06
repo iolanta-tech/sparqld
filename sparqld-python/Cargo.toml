@@ -7,7 +7,7 @@ license = "Apache-2.0 OR MIT"
 publish = false
 
 [lib]
-name = "_native"
+name = "native"
 crate-type = ["cdylib"]
 
 [dependencies]
