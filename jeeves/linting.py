@@ -7,9 +7,9 @@ import sh
 import typer
 from typer._click.parser import _Option, _OptionParser, _ParsingState
 
+from jeeves import diff, python_filenames
 from jeeves.clippy import clippy_findings
 from jeeves.debtmap import lint_debtmap
-from jeeves.diff import modified_lines
 from jeeves.findings import text_findings
 from jeeves.formatting import (
     cargo_fmt,
@@ -75,7 +75,11 @@ def lint_rust():
 
 
 def lint_python():
-    """Check Python formatting, Ruff, Flake8, and ty."""
+    """Check Python filenames, formatting, Ruff, Flake8, and ty."""
+    findings = python_filenames.findings()
+    if findings:
+        typer.echo('\n'.join(findings))
+        raise typer.Exit(code=1)
     ruff_format(check=True)
     sh.ruff.check(str(PROJECT_ROOT), _cwd=SH_CWD, _fg=True)
     sh.ty.check(_fg=True)
@@ -95,8 +99,10 @@ def lint_vale() -> None:
 
 def lint_diff(base: str) -> None:
     """Report lint findings on lines changed from `base`."""
-    modified = modified_lines(base)
-    findings = text_findings(check_output(), modified)
+    modified = diff.modified_lines(base)
+    paths = python_filenames.modified_paths(base, modified)
+    findings = python_filenames.findings(paths)
+    findings.extend(text_findings(check_output(), modified))
     findings.extend(clippy_findings(modified))
     if findings:
         typer.echo('\n'.join(findings))
