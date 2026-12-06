@@ -31,7 +31,26 @@ class Capture:
 
 def captures() -> tuple[Capture, ...]:
     """Return every example state that should be materialized with vitrify."""
-    return (*_static_captures(), *_recursive_captures(), *_reload_captures())
+    return (
+        *_static_captures(),
+        *_recursive_captures(),
+        *_reload_captures(),
+        _http_client_capture(),
+    )
+
+
+def _http_client_capture() -> Capture:
+    docs_directory = PROJECT_ROOT / 'docs'
+    queries = docs_directory / 'queries'
+    return Capture(
+        label='http-clients',
+        crate_parent=GOLDENS / 'http-clients/results',
+        queries=(
+            ('ask', queries / 'ask-data.rq'),
+            ('select', queries / 'alpha-centauri-name.rq'),
+        ),
+        prepare=UnchangedProject(docs_directory),
+    )
 
 
 def _static_captures() -> tuple[Capture, ...]:
