@@ -6,6 +6,7 @@ centauri
 Comunica
 comunica
 config
+CPython
 Datalog
 dicts
 frontmatter
