@@ -1,5 +1,26 @@
 //! Exercise live stdio MCP queries, reloads, and timeout recovery.
 
+// @todo(riddles-integration): Serve Riddles output through sparqld.
+// description: >
+//   Build or use the real `riddles` executable and start sparqld with
+//   `--extractor riddles`. Use Python and Rust fixture files containing valid
+//   riddle annotations and a cross-file blocked-by edge. Query the live endpoint
+//   to prove every riddle's global IRI, type, headline, description, source URL,
+//   line metadata, dependency edge, and host-owned contribution graph.
+//
+//   Prove that malformed Riddles input becomes a catalog failure without
+//   blocking valid native or documentation sources. The fixture uses only
+//   descriptor-driven registration and the real Riddles executable.
+// tests:
+//   - Query the real endpoint rather than mocking subprocess output.
+//   - Cover malformed annotation and nonzero extraction failures as catalogued
+//     extractor failures.
+// blocked-by:
+//   - extractor-contributions
+//   - extractor-reload
+//   - riddles-cli
+//   - extractor-registration
+
 use std::{
     fs,
     future::Future,
