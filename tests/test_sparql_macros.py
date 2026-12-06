@@ -32,7 +32,6 @@ def configured_macros(
     tmp_path: Path,
 ) -> macros.SparqldMacros:
     monkeypatch.setattr(macros, 'configure', lambda _env: tmp_path)
-    monkeypatch.setattr(macros, 'ensure_endpoint', lambda: 'http://localhost:1234/')
     env = SimpleNamespace(variables={})
     return macros.SparqldMacros(env)
 
