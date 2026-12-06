@@ -13,8 +13,6 @@ import pytest
 from ruamel.yaml import YAML
 
 from docs_macros import CLIENT_COMPATIBILITY_PATH
-from mkdocs_macros_sparqld import ensure_endpoint, stop_server
-from mkdocs_macros_sparqld.server import configure as configure_server
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / 'docs'
@@ -41,20 +39,6 @@ def _jena_rsparql():
     matches = sorted((ROOT / '.tools').glob('apache-jena-*/bin/rsparql'))
     fallback = matches[0] if matches else None
     return _executable('rsparql', fallback)
-
-
-@pytest.fixture(scope='session')
-def endpoint():
-    """Start sparqld over the documentation directory."""
-    configure_server(
-        project_dir=ROOT,
-        directory=DOCS.resolve(),
-        binary='sparqld',
-    )
-    try:
-        yield ensure_endpoint()
-    finally:
-        stop_server()
 
 
 @pytest.fixture(scope='session')
