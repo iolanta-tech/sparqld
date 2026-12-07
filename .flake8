@@ -5,10 +5,17 @@ exclude =
     site,
     target
 max-line-length = 88
-select = WPS
+filename = *.py,*.pyi
+select = WPS,SPQ
 ignore = WPS462
 # Declare the package's public exports explicitly.
 allowed-module-metadata = __all__
 per-file-ignores =
     # Documentation examples print query results for readers and captured output.
     docs/**/*.py: WPS421
+
+[flake8:local-plugins]
+extension =
+    SPQ = python_identifiers:PythonIdentifiers
+paths =
+    ./jeeves
