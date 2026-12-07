@@ -35,14 +35,14 @@ class RoadmapRow(BaseModel):
     contribution: str | None = None
 
 
-def _node(row: RoadmapRow) -> RoadmapNode:
+def build_node(row: RoadmapRow) -> RoadmapNode:
     node_types = {'goal': Goal, 'bug': Bug, 'task': Task, 'position': Position}
     return node_types[row.kind](iri=row.roadmap_item, title=row.title,
                                 status=row.status, group=row.group,
                                 group_title=row.group_title)
 
 
-def _edges(rows: tuple[RoadmapRow, ...]) -> frozenset[tuple[str, str]]:
+def collect_edges(rows: tuple[RoadmapRow, ...]) -> frozenset[tuple[str, str]]:
     blockers = frozenset((row.blocker, row.roadmap_item) for row in rows if row.blocker)
     contributions = frozenset(
         (row.roadmap_item, row.contribution) for row in rows if row.contribution
@@ -50,7 +50,9 @@ def _edges(rows: tuple[RoadmapRow, ...]) -> frozenset[tuple[str, str]]:
     return blockers | contributions
 
 
-def _reduce_edges(edges: frozenset[tuple[str, str]]) -> frozenset[tuple[str, str]]:
+def reduce_edges(
+    edges: frozenset[tuple[str, str]],
+) -> frozenset[tuple[str, str]]:
     """Reduce a directed acyclic roadmap while preserving reachability."""
     graph = nx.DiGraph(sorted(edges))
     try:
@@ -65,7 +67,7 @@ def _reduce_edges(edges: frozenset[tuple[str, str]]) -> frozenset[tuple[str, str
     return frozenset(reduced.edges)
 
 
-def _roadmap(bindings: SelectBindings, target_iri: str | None = None) -> Roadmap:
+def build_roadmap(bindings: SelectBindings, target_iri: str | None = None) -> Roadmap:  # noqa: WPS210, WPS231, WPS238
     rows = tuple(RoadmapRow.model_validate(binding) for binding in bindings.rows)
     completed_tasks = {
         row.roadmap_item for row in rows
@@ -138,10 +140,10 @@ def _roadmap(bindings: SelectBindings, target_iri: str | None = None) -> Roadmap
     decision_ids = {row.roadmap_item for row in rows if row.kind == 'decision'}
     if any(row.group not in decision_ids for row in rows if row.kind == 'position'):
         raise ValueError('Roadmap positions require a decision')
-    edges = _edges(rows)
+    edges = collect_edges(rows)
     nodes = {
-        row.roadmap_item: _node(row)
-        for row in rows if row.kind not in ('decision', 'position')
+        entry.roadmap_item: build_node(entry)
+        for entry in rows if entry.kind not in ('decision', 'position')
     }
     positions = {
         row.roadmap_item: Position(iri=row.roadmap_item, title=row.title, status=row.status)
@@ -178,10 +180,10 @@ def _roadmap(bindings: SelectBindings, target_iri: str | None = None) -> Roadmap
         raise ValueError('Roadmap relationships require labeled endpoints')
     return Roadmap(
         nodes=tuple(item for _, item in sorted((nodes | decisions).items())),
-        edges=_reduce_edges(edges),
+        edges=reduce_edges(edges),
     )
 
 
 def render_roadmap(bindings: SelectBindings, target_iri: str | None = None) -> str:
     """Render validated SELECT bindings as deterministic Mermaid."""
-    return _roadmap(bindings, target_iri).render()
+    return build_roadmap(bindings, target_iri).render()
