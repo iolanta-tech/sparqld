@@ -6,9 +6,9 @@ from pathlib import Path
 from jeeves.diff import LineIndex
 from jeeves.repository import PROJECT_ROOT
 
-_LOCATED_FINDING = re.compile(r'^(?P<path>.+?):(?P<line>\d+):\d+:')
-_FORMAT_DIFF = re.compile(r'^Diff in (?P<path>.+?):(?P<line>\d+):')
-_WOULD_REFORMAT = re.compile(r'^Would reformat: (?P<path>.+)$')
+LOCATED_FINDING = re.compile(r'^(?P<path>.+?):(?P<line>\d+):\d+:')
+FORMAT_DIFF = re.compile(r'^Diff in (?P<path>.+?):(?P<line>\d+):')
+WOULD_REFORMAT = re.compile(r'^Would reformat: (?P<path>.+)$')
 
 
 def relative_path(path: str) -> str:
@@ -66,7 +66,7 @@ def located_state(
     row: str,
     modified: LineIndex,
 ) -> bool | None:
-    located = _LOCATED_FINDING.match(row)
+    located = LOCATED_FINDING.match(row)
     if located is None:
         return None
     if line_is_modified(located['path'], located['line'], modified):
@@ -79,7 +79,7 @@ def format_diff_state(
     row: str,
     modified: LineIndex,
 ) -> bool | None:
-    formatted = _FORMAT_DIFF.match(row)
+    formatted = FORMAT_DIFF.match(row)
     if formatted is None:
         return None
     include_following = line_is_modified(
@@ -97,7 +97,7 @@ def reformat_state(
     row: str,
     modified: LineIndex,
 ) -> bool | None:
-    reformatted = _WOULD_REFORMAT.match(row)
+    reformatted = WOULD_REFORMAT.match(row)
     if reformatted is None:
         return None
     if modified.get(relative_path(reformatted['path'])):
