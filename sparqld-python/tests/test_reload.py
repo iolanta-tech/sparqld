@@ -16,7 +16,7 @@ ENCODING = 'utf-8'
 INVALID_CONFIGURATION = 'invalid configuration'
 
 
-def _eventually(call: Callable[[], bool]):
+def eventually(call: Callable[[], bool]):
     deadline = monotonic() + 10
     while monotonic() < deadline:
         if call():
@@ -26,28 +26,28 @@ def _eventually(call: Callable[[], bool]):
 
 
 def test_query_result_keeps_view_during_reload(directory: Path):
-    dataset = Sparqld(directory)
-    previous = dataset.query('SELECT ?value WHERE { <urn:subject> <urn:value> ?value }')
+    sparqld = Sparqld(directory)
+    previous = sparqld.query('SELECT ?value WHERE { <urn:subject> <urn:value> ?value }')
     assert isinstance(previous, QuerySolutions)
     (directory / 'first.ttl').write_text(
         '<urn:subject> <urn:value> 84 .\n', encoding=ENCODING
     )
-    _eventually(lambda: bool(dataset.query(RELOADED_ANSWER)))
+    eventually(lambda: bool(sparqld.query(RELOADED_ANSWER)))
     assert {row['value'] for row in previous} == {INTEGER, BONJOUR}
 
 
-def _reports_configuration_error(dataset: Sparqld) -> bool:
+def reports_configuration_error(sparqld: Sparqld) -> bool:
     try:
-        dataset.query(ORIGINAL_ANSWER)
+        sparqld.query(ORIGINAL_ANSWER)
     except RuntimeError as error:
         assert INVALID_CONFIGURATION in str(error)
         return True
     return False
 
 
-def _uses_replacement_settings(dataset: Sparqld) -> bool:
+def uses_replacement_settings(sparqld: Sparqld) -> bool:
     try:
-        return not bool(dataset.query(ORIGINAL_ANSWER))
+        return not bool(sparqld.query(ORIGINAL_ANSWER))
     except RuntimeError as error:
         assert INVALID_CONFIGURATION in str(error)
         return False
@@ -56,10 +56,10 @@ def _uses_replacement_settings(dataset: Sparqld) -> bool:
 def test_configuration_recovers_from_invalid_edit(directory: Path):
     configuration = directory / 'sparqld.toml'
     configuration.write_text('patterns = ["first.ttl"]\n', encoding=ENCODING)
-    dataset = Sparqld(directory)
-    assert bool(dataset.query(ORIGINAL_ANSWER))
+    sparqld = Sparqld(directory)
+    assert bool(sparqld.query(ORIGINAL_ANSWER))
     configuration.write_text('patterns = [ invalid', encoding=ENCODING)
-    _eventually(partial(_reports_configuration_error, dataset))
+    eventually(partial(reports_configuration_error, sparqld))
     configuration.write_text('patterns = ["second.ttl"]\n', encoding=ENCODING)
-    _eventually(partial(_uses_replacement_settings, dataset))
-    assert bool(dataset.query('ASK { <urn:subject> <urn:value> "bonjour"@fr }'))
+    eventually(partial(uses_replacement_settings, sparqld))
+    assert bool(sparqld.query('ASK { <urn:subject> <urn:value> "bonjour"@fr }'))
