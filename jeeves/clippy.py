@@ -9,13 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from jeeves.findings import line_is_modified, relative_path
 from jeeves.shell import command_output
 
-_JSON_CONFIG = ConfigDict(extra='ignore')
+JSON_CONFIG = ConfigDict(extra='ignore')
 
 
 class ClippySpan(BaseModel):
     """One source span in a rustc diagnostic."""
 
-    model_config = _JSON_CONFIG
+    model_config = JSON_CONFIG
 
     file_name: str
     line_start: int
@@ -26,7 +26,7 @@ class ClippySpan(BaseModel):
 class ClippyDiagnostic(BaseModel):
     """A rustc warning or error."""
 
-    model_config = _JSON_CONFIG
+    model_config = JSON_CONFIG
 
     level: Literal['warning', 'error']
     text: str = Field(alias='message')
@@ -36,7 +36,7 @@ class ClippyDiagnostic(BaseModel):
 class CompilerMessage(BaseModel):
     """A cargo JSON event that carries a rustc diagnostic."""
 
-    model_config = _JSON_CONFIG
+    model_config = JSON_CONFIG
 
     reason: Literal['compiler-message']
     diagnostic: ClippyDiagnostic = Field(alias='message')
