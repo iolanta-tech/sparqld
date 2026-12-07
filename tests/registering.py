@@ -168,7 +168,7 @@ def wait_state(
 def recognize_panic(log: Path) -> Generator[None]:
     try:
         yield
-    except pytest.fail.Exception:
+    except (AssertionError, pytest.fail.Exception):
         if PANIC in log.read_text():
             raise ContextStackPanic(log.read_text()) from None
         raise
