@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from serving import ROOT, SERVER_LOG_NAME, WAIT_SECONDS, _query, _serve
+from serving import ROOT, SERVER_LOG_NAME, WAIT_SECONDS, execute_query, serve
 
 from mkdocs_macros_sparqld.macros import SparqldMacros
 from mkdocs_macros_sparqld.render import SelectResult
@@ -17,7 +17,7 @@ from mkdocs_macros_sparqld.roadmap.nodes import (
     PrerequisiteState,
     Task,
 )
-from mkdocs_macros_sparqld.roadmap.render import _roadmap, render_roadmap
+from mkdocs_macros_sparqld.roadmap.render import build_roadmap, render_roadmap
 from mkdocs_macros_sparqld.table import SelectBindings
 
 ROADMAP_QUERY = 'docs/queries/roadmap.rq'
@@ -392,7 +392,7 @@ def test_redundant_edges_preserve_reachability(
         for source, target in sorted(edges)
     )
     for ordered in (rows, list(reversed(rows)) + rows):
-        diagram = _roadmap(SelectBindings(columns=[], rows=ordered))
+        diagram = build_roadmap(SelectBindings(columns=[], rows=ordered))
         assert diagram.edges == expected
 
 
@@ -404,7 +404,7 @@ def test_closed_intermediate_keeps_direct_edge() -> None:
         {NODE: 'c', TITLE: 'C', KIND: GOAL, BLOCKER: 'b'},
         {NODE: 'c', TITLE: 'C', KIND: GOAL, BLOCKER: 'a'},
     ]
-    diagram = _roadmap(SelectBindings(columns=[], rows=rows), 'c')
+    diagram = build_roadmap(SelectBindings(columns=[], rows=rows), 'c')
     assert diagram.edges == {('a', 'c')}
 
 
@@ -479,13 +479,13 @@ def test_query_omits_completed_contribution_targets(
          label_property: 'Completed target', status_property: closed_status},
         {'@id': 'urn:open', '@type': completed_kind, label_property: 'Open target'},
     ]}))
-    with _serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
+    with serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
         deadline = time.monotonic() + WAIT_SECONDS
         while True:
             try:
-                result = _query(server.endpoint, ROOT / ROADMAP_QUERY)
-                assert isinstance(result, SelectResult)
-                rows = result.rows()
+                bindings = execute_query(server.endpoint, ROOT / ROADMAP_QUERY)
+                assert isinstance(bindings, SelectResult)
+                rows = bindings.rows()
                 assert {row[NODE] for row in rows} == {'urn:live', 'urn:open'}
             except (OSError, AssertionError):
                 if time.monotonic() >= deadline:
@@ -495,7 +495,7 @@ def test_query_omits_completed_contribution_targets(
                 break
         contributions = {row['contribution'] for row in rows if row['contribution']}
         assert contributions == {'urn:open'}
-        diagram = render_roadmap(result.bindings())
+        diagram = render_roadmap(bindings.bindings())
         assert 'Live contributor' in diagram
         assert 'Open target' in diagram
         assert 'Completed target' not in diagram
