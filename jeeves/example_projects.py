@@ -14,7 +14,7 @@ class UnchangedProject:
 
     source: Path
 
-    def __call__(self, _temporary: Path) -> Path:
+    def __call__(self, temporary: Path) -> Path:
         return self.source
 
 
