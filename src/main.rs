@@ -1,13 +1,11 @@
 //! Parse command-line options and start the HTTP or stdio MCP service.
 
-mod config;
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueHint};
-use config::{Config, HttpConfig};
-use sparqld::HttpOptions;
+use sparqld::config::HttpConfig;
+use sparqld::{DatasetConfiguration, HttpOptions};
 
 // @todo(extractor-registration): Register self-describing extractor executables.
 // description: >
@@ -82,11 +80,11 @@ struct HttpCli {
     #[arg(long)]
     port: Option<u16>,
 
-    /// Watch the directory for changes
+    /// Watch configuration and dataset sources for changes
     #[arg(long, conflicts_with = "no_watch")]
     watch: bool,
 
-    /// Load the directory once instead of watching it for changes
+    /// Load configuration and dataset sources once
     #[arg(long)]
     no_watch: bool,
 }
@@ -130,11 +128,18 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         query_timeout,
         command,
     } = Cli::parse();
-    let config = Config::load(Path::new("."), config_path.as_deref())?;
-    let (options, http) = config.sources(directory, patterns, query_timeout)?;
+    let configuration = DatasetConfiguration::for_service(
+        Path::new("."),
+        config_path.as_deref(),
+        directory,
+        patterns,
+        query_timeout,
+    )?;
     match command {
-        Command::Http(cli) => sparqld::serve_http(options, cli.resolve(http)),
-        Command::Mcp => sparqld::serve_mcp(options),
+        Command::Http(cli) => {
+            sparqld::serve_configured_http(configuration, |http| cli.resolve(http))
+        }
+        Command::Mcp => sparqld::serve_configured_mcp(configuration),
     }
 }
 
