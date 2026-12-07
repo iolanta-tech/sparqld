@@ -47,5 +47,5 @@ arguments resolve from the current working directory. A directory argument
 overrides the source directory specified by the file.
 
 Build and install from the checkout with `pip install ./sparqld-python`.
-Building from source requires Rust 1.89 or later. Wheels target CPython 3.10
+Building from source requires Rust 1.89 or later. Wheels target CPython 3.11
 and later.
