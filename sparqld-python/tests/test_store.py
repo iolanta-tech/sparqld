@@ -7,17 +7,17 @@ from sparqld import Sparqld
 from tests.store_examples import FIRST_GRAPH, SECOND_GRAPH
 
 
-def test_source_graph_names(dataset: Sparqld):
-    rows = dataset.query(
+def test_source_graph_names(sparqld: Sparqld):
+    rows = sparqld.query(
         'SELECT ?g WHERE { GRAPH ?g { <urn:subject> <urn:value> "bonjour"@fr } }'
     )
     assert isinstance(rows, QuerySolutions)
     assert {row['g'] for row in rows} == {FIRST_GRAPH, SECOND_GRAPH}
 
 
-def test_update_is_rejected(dataset: Sparqld):
+def test_update_is_rejected(sparqld: Sparqld):
     with pytest.raises(ValueError):
-        dataset.query('INSERT DATA { <urn:s> <urn:p> <urn:o> }')
+        sparqld.query('INSERT DATA { <urn:s> <urn:p> <urn:o> }')
 
 
 def test_bad_source_leaves_valid_data_queryable(directory: Path):
