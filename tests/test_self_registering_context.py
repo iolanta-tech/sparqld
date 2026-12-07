@@ -5,17 +5,17 @@ from pathlib import Path
 
 import pytest
 import registering
-from serving import PROJECT_DIR, SERVER_LOG_NAME, _serve, _wait_for_queries
+from serving import PROJECT_DIR, SERVER_LOG_NAME, serve, wait_for_queries
 
 
 def test_bootstrap(sparqld_binary: Path, tmp_path: Path) -> None:
     """Late dollar registration and late person registration resolve on startup."""
-    with _serve(
+    with serve(
         registering.SCENARIO / registering.COMBINED,
         sparqld_binary,
         tmp_path / SERVER_LOG_NAME,
     ) as server:
-        _wait_for_queries(
+        wait_for_queries(
             server,
             registering.QUERIES,
             registering.GOLDENS,
@@ -37,25 +37,25 @@ def test_reload_and_restart(
     )
     state = registering.ReloadExpectation(project, registering.COMBINED, change)
     live = tmp_path / 'live.log'
-    with _serve(project, sparqld_binary, live) as server:
-        registering._wait_state(server, [registering.STAR], [])
+    with serve(project, sparqld_binary, live) as server:
+        registering.wait_state(server, [registering.STAR], [])
         state.apply()
-        with registering._recognize_panic(live):
-            registering._wait_state(
+        with registering.recognize_panic(live):
+            registering.wait_state(
                 server,
                 state.names,
                 state.failures,
                 state.registered,
             )
-    with _serve(project, sparqld_binary, tmp_path / 'restart.log') as server:
-        registering._wait_state(
+    with serve(project, sparqld_binary, tmp_path / 'restart.log') as server:
+        registering.wait_state(
             server,
             state.names,
             state.failures,
             state.registered,
         )
         state.target.write_text(state.original)
-        registering._wait_state(server, [registering.STAR], [])
+        registering.wait_state(server, [registering.STAR], [])
 
 
 @pytest.mark.parametrize(
@@ -85,10 +85,10 @@ def test_cycles_fail_without_hanging(
     if cycle == 'mutual':
         failures.append(registering.DOLLAR_BODY)
     with (
-        _serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server,
-        registering._recognize_panic(tmp_path / SERVER_LOG_NAME),
+        serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server,
+        registering.recognize_panic(tmp_path / SERVER_LOG_NAME),
     ):
-        registering._wait_state(server, [], failures, False)
+        registering.wait_state(server, [], failures, False)
 
 
 def test_missing_nested_dependency_on_startup(
@@ -100,7 +100,7 @@ def test_missing_nested_dependency_on_startup(
         registering.SCENARIO / registering.COMBINED, tmp_path / PROJECT_DIR
     )
     (project / registering.DOLLAR_BODY).unlink()
-    with _serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
-        registering._wait_state(
+    with serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
+        registering.wait_state(
             server, [], [registering.STAR_FILE, registering.BODY], False
         )
