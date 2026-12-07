@@ -21,7 +21,7 @@ query results.
 
 ## Install
 
-Install Python 3.10 or later, then install the package:
+Install Python 3.11 or later, then install the package:
 
 ```console
 pip install sparqld
