@@ -1,0 +1,4 @@
+"@context":
+  name: https://schema.org/name
+"@id": http://dbpedia.org/resource/Alpha_Centauri
+name: Alpha Centauri
