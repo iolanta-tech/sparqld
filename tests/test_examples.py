@@ -9,8 +9,8 @@ from serving import (
     PROJECT_DIR,
     ROOT,
     SERVER_LOG_NAME,
-    _serve,
-    _wait_for_queries,
+    serve,
+    wait_for_queries,
 )
 
 CONTEXT_RELOAD = ROOT / 'docs/examples/context-reload'
@@ -35,12 +35,12 @@ YAML_CODEC = YAML()
 CONTEXT_URL = 'urn:context:second'
 
 
-def _dump_yaml(path: Path, document: dict) -> None:
+def dump_yaml(path: Path, document: dict) -> None:
     with path.open('w') as stream:
         YAML_CODEC.dump(document, stream)
 
 
-def _registered_body(name_term: str) -> dict:
+def registered_body(name_term: str) -> dict:
     return {
         '@context': {'name': name_term},
         '@type': 'http://www.w3.org/ns/json-ld#Context',
@@ -50,12 +50,12 @@ def _registered_body(name_term: str) -> dict:
 
 def test_recursive_context_example(sparqld_binary: Path, tmp_path: Path) -> None:
     """Query the unchanged documentation project directly."""
-    with _serve(
+    with serve(
         SCENARIO / PROJECT_DIR,
         sparqld_binary,
         tmp_path / SERVER_LOG_NAME,
     ) as server:
-        _wait_for_queries(server, QUERIES, RECURSIVE_GOLDENS / 'initial')
+        wait_for_queries(server, QUERIES, RECURSIVE_GOLDENS / 'initial')
 
 
 def test_declaration_removal_unregisters_context(
@@ -65,12 +65,12 @@ def test_declaration_removal_unregisters_context(
     """Remove the registration in a temporary project and wait for the error state."""
     project = shutil.copytree(SCENARIO / PROJECT_DIR, tmp_path / PROJECT_DIR)
     body = project / 'example.jsonld'
-    with _serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
-        _wait_for_queries(server, QUERIES, RECURSIVE_GOLDENS / 'initial')
+    with serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
+        wait_for_queries(server, QUERIES, RECURSIVE_GOLDENS / 'initial')
         document = json.loads(body.read_text())
         document.pop('http://schema.org/contentUrl')
         body.write_text(json.dumps(document))
-        _wait_for_queries(server, QUERIES, RECURSIVE_GOLDENS / 'unregistered')
+        wait_for_queries(server, QUERIES, RECURSIVE_GOLDENS / 'unregistered')
 
 
 def test_default_context_needs_no_request(
@@ -81,8 +81,8 @@ def test_default_context_needs_no_request(
     scenario = ROOT / 'docs/examples/default-context'
     goldens = ROOT / 'tests/examples/default-context/results'
     log = tmp_path.joinpath(SERVER_LOG_NAME)
-    with _serve(scenario / PROJECT_DIR, sparqld_binary, log) as server:
-        _wait_for_queries(
+    with serve(scenario / PROJECT_DIR, sparqld_binary, log) as server:
+        wait_for_queries(
             server,
             (('triples', scenario / 'queries/triples.rq'),),
             goldens,
@@ -97,23 +97,23 @@ def test_context_registration_recovery_and_change(
     project = shutil.copytree(CONTEXT_RELOAD / PROJECT_DIR, tmp_path / PROJECT_DIR)
     body = project / 'body.yamlld'
     alternate = project / 'alternate.yamlld'
-    with _serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
-        _wait_for_queries(
+    with serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
+        wait_for_queries(
             server,
             CONTEXT_RELOAD_QUERIES,
             CONTEXT_RELOAD_GOLDENS / 'unregistered',
         )
-        _dump_yaml(body, _registered_body('urn:old'))
-        _wait_for_queries(server, CONTEXT_RELOAD_QUERIES, OLD_CONTEXT_RESULTS)
-        _dump_yaml(body, {'@context': {'name': 'urn:old'}})
-        _dump_yaml(alternate, _registered_body('urn:new'))
-        _wait_for_queries(
+        dump_yaml(body, registered_body('urn:old'))
+        wait_for_queries(server, CONTEXT_RELOAD_QUERIES, OLD_CONTEXT_RESULTS)
+        dump_yaml(body, {'@context': {'name': 'urn:old'}})
+        dump_yaml(alternate, registered_body('urn:new'))
+        wait_for_queries(
             server,
             CONTEXT_RELOAD_QUERIES,
             CONTEXT_RELOAD_GOLDENS / 'new',
         )
-        _dump_yaml(alternate, {'@context': {'name': 'urn:new'}})
-        _wait_for_queries(
+        dump_yaml(alternate, {'@context': {'name': 'urn:new'}})
+        wait_for_queries(
             server,
             CONTEXT_RELOAD_QUERIES,
             CONTEXT_RELOAD_GOLDENS / 'unregistered',
@@ -128,20 +128,20 @@ def test_conflicting_registration_matches_restart(
     project = shutil.copytree(CONTEXT_RELOAD / PROJECT_DIR, tmp_path / PROJECT_DIR)
     body = project / 'body.yamlld'
     alternate = project / 'alternate.yamlld'
-    _dump_yaml(body, _registered_body('urn:old'))
-    with _serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
-        _wait_for_queries(server, CONTEXT_RELOAD_QUERIES, OLD_CONTEXT_RESULTS)
-        _dump_yaml(alternate, _registered_body('urn:new'))
-        _wait_for_queries(
+    dump_yaml(body, registered_body('urn:old'))
+    with serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
+        wait_for_queries(server, CONTEXT_RELOAD_QUERIES, OLD_CONTEXT_RESULTS)
+        dump_yaml(alternate, registered_body('urn:new'))
+        wait_for_queries(
             server,
             CONFLICT_QUERIES,
             CONTEXT_RELOAD_GOLDENS / 'ambiguous',
         )
-    with _serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
-        _wait_for_queries(
+    with serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
+        wait_for_queries(
             server,
             CONFLICT_QUERIES,
             CONTEXT_RELOAD_GOLDENS / 'ambiguous',
         )
         alternate.unlink()
-        _wait_for_queries(server, CONTEXT_RELOAD_QUERIES, OLD_CONTEXT_RESULTS)
+        wait_for_queries(server, CONTEXT_RELOAD_QUERIES, OLD_CONTEXT_RESULTS)
