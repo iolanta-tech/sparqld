@@ -5,15 +5,12 @@ build-backend = "maturin"
 [project]
 name = "sparqld"
 version = "0.1.0"
-description = "An RDFLib store backed by the embedded sparqld dataset engine"
+description = "Query RDF source files with the embedded sparqld engine"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["rdflib>=7,<8"]
+dependencies = ["pyoxigraph>=0.5,<0.6"]
 license = "Apache-2.0 OR MIT"
 license-files = ["LICENSE-APACHE.txt", "LICENSE-MIT.txt"]
-
-[project.entry-points."rdf.plugins.store"]
-sparqld = "sparqld:SparqldStore"
 
 [tool.maturin]
 python-source = "python"
