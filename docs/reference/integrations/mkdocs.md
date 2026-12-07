@@ -34,9 +34,11 @@ Register the pluglet with mkdocs-macros:
 {% include 'reference/integrations/mkdocs-macros.yml' %}
 ```
 
-The pluglet reads `sparqld.toml` next to `mkdocs.yml`. If the file is missing,
-the pluglet creates it with `directory = "docs"`. If the file omits `directory`,
-the pluglet uses `docs/`.
+The pluglet reads `sparqld.toml` next to `mkdocs.yml` when present. If that
+file omits `directory`, the pluglet uses the directory containing the file.
+Without a configuration file, it uses the MkDocs documentation directory.
+In that case, sparqld also reads a `sparqld.toml` in the documentation
+directory if present.
 
 ## :material-tune-variant: Optional customization
 
@@ -48,7 +50,10 @@ Override defaults under `extra.sparqld` only when you need them:
 
 | Key | Default | When to set it |
 | --- | --- | --- |
-| `directory` | `sparqld.toml` or `docs` | Override the project data directory for MkDocs. |
+| `config` | `sparqld.toml` | Select a configuration file relative to the MkDocs project root. |
+| `directory` | Configuration file or MkDocs documentation directory | Override the source directory. |
+| `patterns` | Configuration file | Select source files with glob patterns. |
+| `query_timeout` | Configuration file | Set the query time limit in seconds. |
 
 ## :material-function-variant: Macros and filters
 
@@ -93,7 +98,7 @@ Render `SELECT` bindings as a Markdown table. Pipe the result of `sparql` or
 
 ## :material-code-braces: Programmatic helpers
 
-A local MkDocs macros module can query the same dataset:
+A local MkDocs macros module can query the shared `env.sparqld` instance:
 
 ```python
 {% include 'reference/integrations/dataset_query.py' %}
