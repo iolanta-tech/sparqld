@@ -4,30 +4,19 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 from mkdocs_macros_sparqld import render
 from mkdocs_macros_sparqld.configuration import configure
 from mkdocs_macros_sparqld.roadmap.render import render_roadmap
-from mkdocs_macros_sparqld.server import (
-    ensure_endpoint,
-    run_query,
-    run_query_in,
-    stop_server,
-)
 from mkdocs_macros_sparqld.table import SelectBindings
 
 __all__ = [
     'configure',
     'define_env',
-    'ensure_endpoint',
-    'on_post_build',
-    'run_query',
-    'run_query_in',
 ]
 
 
-def _project_file(project_dir: Path, relative: str) -> Path:
+def resolve_project_file(project_dir: Path, relative: str) -> Path:
     path = (project_dir / relative).resolve()
     if not path.is_relative_to(project_dir):
         raise ValueError(f'Invalid path outside the MkDocs project: {relative}')
@@ -36,28 +25,23 @@ def _project_file(project_dir: Path, relative: str) -> Path:
     return path
 
 
-def _execute(query: str) -> render.QueryOutput:
-    content_type, body = run_query(query)
-    return render.parse_result(content_type, body)
-
-
 class SparqldMacros:
     """Macros and filters bound to one MkDocs environment."""
 
     def __init__(self, env: Any) -> None:
-        self._project_dir = configure(env)
-        port = urlparse(ensure_endpoint()).port
-        if port is None:
-            raise RuntimeError('sparqld endpoint does not include a port')
-        env.variables['sparqld_port'] = port
+        self.project_directory = configure(env)
+        self.sparqld = env.sparqld
 
     def sparql(self, query: str) -> render.QueryOutput:
         """Run a verbatim SPARQL query. SELECT returns bindings for sparql_table."""
-        return _execute(query)
+        return render.query_output(self.sparqld.query(query))
 
     def stored_sparql(self, path: str) -> render.QueryOutput:
         """Run a `.rq` file relative to the MkDocs project root."""
-        return _execute(_project_file(self._project_dir, path).read_text())
+        query = resolve_project_file(self.project_directory, path).read_text(
+            encoding='utf-8'
+        )
+        return self.sparql(query)
 
     def roadmap_mermaid(self, path: str, target_iri: str | None = None) -> str:
         """Render a stored roadmap SELECT query as a Mermaid flowchart."""
@@ -81,8 +65,3 @@ def define_env(env: Any) -> None:
     env.macro(macros.stored_sparql)
     env.macro(macros.roadmap_mermaid)
     env.filter(macros.sparql_table)
-
-
-def on_post_build(env: Any) -> None:
-    """Stop the endpoint used to render live documentation macros."""
-    stop_server()
