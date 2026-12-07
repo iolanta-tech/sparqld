@@ -20,7 +20,7 @@ from jeeves.formatting import (
 from jeeves.repository import PROJECT_ROOT, SH_CWD
 from jeeves.shell import command_output, in_parallel
 
-_DIFF_OPTION_VALUE = _OptionParser._get_value_from_state
+DIFF_OPTION_VALUE = _OptionParser._get_value_from_state
 
 # Reader-facing prose; keep in sync with the Vale job in `.github/workflows/ci.yml`.
 VALE_PATHS = (
@@ -33,7 +33,7 @@ VALE_PATHS = (
 )
 
 
-def _diff_option_value(
+def diff_option_value(
     parser: _OptionParser,
     option_name: str,
     option: _Option,
@@ -41,13 +41,13 @@ def _diff_option_value(
 ) -> str | Sequence[str]:
     """Allow `--diff` alone, and `--diff REF`."""
     if option.dest != 'diff':
-        return _DIFF_OPTION_VALUE(parser, option_name, option, state)
+        return DIFF_OPTION_VALUE(parser, option_name, option, state)
     if state.rargs and not state.rargs[0].startswith('-'):
         return state.rargs.pop(0)
     return 'HEAD'
 
 
-_OptionParser._get_value_from_state = _diff_option_value  # ty: ignore[invalid-assignment]
+_OptionParser._get_value_from_state = diff_option_value  # ty: ignore[invalid-assignment]
 
 
 def lint(
