@@ -7,7 +7,7 @@ name = "sparqld"
 version = "0.1.0"
 description = "Query RDF source files with the embedded sparqld engine"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = ["pyoxigraph>=0.5,<0.6"]
 license = "Apache-2.0 OR MIT"
 license-files = ["LICENSE-APACHE.txt", "LICENSE-MIT.txt"]
