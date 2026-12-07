@@ -1,6 +1,5 @@
 """SPARQL query examples rendered by MkDocs."""
 
-import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,56 +11,26 @@ from mkdocs_macros_sparqld import macros
 DOCS = Path(__file__).resolve().parents[1] / 'docs'
 
 
-def _select_result(row_count: int) -> str:
-    return json.dumps(
-        {
-            'head': {'vars': ['name']},
-            'results': {
-                'bindings': [
-                    {'name': {'type': 'literal', 'value': f'name-{index}'}}
-                    for index in range(row_count)
-                ]
-            },
-        }
-    )
-
-
-@pytest.fixture
-def configured_macros(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> macros.SparqldMacros:
-    monkeypatch.setattr(macros, 'configure', lambda _env: tmp_path)
-    env = SimpleNamespace(variables={})
-    return macros.SparqldMacros(env)
-
-
 @pytest.mark.parametrize('row_count', [0, 11, 1000])
 @pytest.mark.parametrize('query_method', ['sparql', 'stored_sparql'])
 def test_query_macros_return_all_select_rows(
-    configured_macros: macros.SparqldMacros,
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     row_count: int,
     query_method: str,
 ) -> None:
-    query = 'SELECT ?name WHERE { ?subject <urn:name> ?name }'
-    query_file = tmp_path / 'query.rq'
-    query_file.write_text(query)
-    monkeypatch.setattr(
-        macros,
-        'run_query',
-        lambda _query: (
-            'application/sparql-results+json',
-            _select_result(row_count),
-        ),
+    (tmp_path / 'docs').mkdir()
+    names = sorted(f'name-{index}' for index in range(row_count))
+    literals = ' '.join(f'"{name}"' for name in names)
+    query = f'SELECT ?name WHERE {{ VALUES ?name {{ {literals} }} }} ORDER BY ?name'
+    (tmp_path / 'query.rq').write_text(query, encoding='utf-8')
+    configured_macros = macros.SparqldMacros(
+        SimpleNamespace(project_dir=tmp_path, conf={}),
     )
 
-    query_operation = getattr(configured_macros, query_method)
     query_argument = query if query_method == 'sparql' else 'query.rq'
 
-    assert query_operation(query_argument).rows == [
-        {'name': f'name-{index}'} for index in range(row_count)
+    assert getattr(configured_macros, query_method)(query_argument).rows == [
+        {'name': name} for name in names
     ]
 
 
