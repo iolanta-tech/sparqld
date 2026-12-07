@@ -29,7 +29,7 @@ class Server:
         self.process = process
 
 
-def _query(endpoint: str, query: Path) -> AskResult | SelectResult:
+def execute_query(endpoint: str, query: Path) -> AskResult | SelectResult:
     request = Request(
         endpoint,
         data=query.read_bytes(),
@@ -40,7 +40,7 @@ def _query(endpoint: str, query: Path) -> AskResult | SelectResult:
         return QUERY_RESULT.validate_json(response.read())
 
 
-def _wait_for_queries(
+def wait_for_queries(
     server: Server,
     queries: tuple[tuple[str, Path], ...],
     result_directory: Path,
@@ -56,7 +56,7 @@ def _wait_for_queries(
                 expected = QUERY_RESULT.validate_json(
                     (result_directory / name / 'results.json').read_bytes(),
                 )
-                assert _query(server.endpoint, query) == expected, query.name
+                assert execute_query(server.endpoint, query) == expected, query.name
         except (OSError, AssertionError) as error:
             last_failure = str(error)
         else:
@@ -66,14 +66,14 @@ def _wait_for_queries(
 
 
 @contextmanager
-def _serve(
+def serve(
     directory: Path,
     binary: Path,
     output_path: Path,
     arguments: tuple[str, ...] = (),
 ) -> Generator[Server]:
-    port = _available_port()
-    with _launch(
+    port = available_port()
+    with launch(
         binary,
         output_path,
         port,
@@ -82,14 +82,14 @@ def _serve(
         yield server
 
 
-def _available_port() -> int:
+def available_port() -> int:
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         return listener.getsockname()[1]
 
 
 @contextmanager
-def _launch(
+def launch(
     binary: Path,
     output_path: Path,
     port: int,
@@ -112,10 +112,10 @@ def _launch(
             output.seek(0)
             pytest.fail(f'{error}\n{output.read()}')
         finally:
-            _stop(process)
+            stop(process)
 
 
-def _stop(process: subprocess.Popen) -> None:
+def stop(process: subprocess.Popen) -> None:
     process.terminate()
     try:
         process.wait(timeout=5)
