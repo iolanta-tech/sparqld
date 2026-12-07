@@ -123,7 +123,7 @@ def _arguments(
     return rendered
 
 
-def _run(
+def run(
     executable: str,
     arguments: Sequence[str],
     expected: str,
@@ -163,7 +163,7 @@ def test_sq(
     expected: str,
 ) -> None:
     """sq prints the expected response."""
-    _run(sq, _arguments(arguments, endpoint, queries), expected, None)
+    run(sq, _arguments(arguments, endpoint, queries), expected, None)
     compatibility.append(('sq', check, expected))
 
 
@@ -194,7 +194,7 @@ def test_rsparql(
     expected: str,
 ) -> None:
     """rsparql prints the expected response."""
-    _run(rsparql, _arguments(arguments, endpoint, queries), expected, None)
+    run(rsparql, _arguments(arguments, endpoint, queries), expected, None)
     compatibility.append(('rsparql', check, expected))
 
 
@@ -221,7 +221,7 @@ def test_comunica(
     expected: str,
 ) -> None:
     """Comunica prints the expected response."""
-    _run(comunica, _arguments(arguments, endpoint, queries), expected, None)
+    run(comunica, _arguments(arguments, endpoint, queries), expected, None)
     compatibility.append(('comunica-sparql', check, expected))
 
 
@@ -248,7 +248,7 @@ def test_sparqlquery(
     expected: str,
 ) -> None:
     """sparqlquery prints the expected response."""
-    _run(sparqlquery, _arguments(arguments, endpoint, queries), expected, None)
+    run(sparqlquery, _arguments(arguments, endpoint, queries), expected, None)
     compatibility.append(('sparqlquery', check, expected))
 
 
@@ -281,7 +281,7 @@ def test_curl(
     expected: str,
 ) -> None:
     """curl prints the expected response."""
-    _run(curl, _arguments(arguments, endpoint, queries), expected, None)
+    run(curl, _arguments(arguments, endpoint, queries), expected, None)
     compatibility.append(('curl', check, expected))
 
 
@@ -303,7 +303,7 @@ def test_sq_configuration(
     expected: str,
 ) -> None:
     """sq uses its configuration file for the endpoint."""
-    _run(sq, _arguments(arguments, '', queries), expected, sq_directory)
+    run(sq, _arguments(arguments, '', queries), expected, sq_directory)
     compatibility.append(('sq configuration', check, expected))
 
 
