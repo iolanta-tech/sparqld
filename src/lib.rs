@@ -1,20 +1,22 @@
-//! Serve directory-backed RDF datasets through HTTP and stdio MCP.
+//! Query directory-backed RDF datasets in process, over HTTP, or through stdio MCP.
 
+pub mod config;
 mod loader;
 mod mcp;
 pub mod patterns;
 mod query;
 mod server;
+mod sparqld;
 mod watcher;
 
-pub use query::parse_query_timeout;
+pub use query::{QueryError, parse_query_timeout};
+pub use sparqld::{DatasetConfiguration, DatasetQueryResults, Sparqld};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::io;
 use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
-use std::thread;
 use std::time::Duration;
 
 use oxigraph::store::{StorageError, Store};
@@ -25,7 +27,7 @@ const DEFAULT_HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 7737;
 
 /// A service result that can carry errors across worker threads.
-type SparqldResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
+pub type SparqldResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
 /// Source tracking and triple counts from the initial directory load.
 struct DatasetLoad {
@@ -70,7 +72,7 @@ pub struct HttpOptions {
     pub host: String,
     /// Port on which to listen.
     pub port: u16,
-    /// Reload the dataset when the directory changes.
+    /// Watch the directory and any configuration file for changes.
     pub watch: bool,
 }
 
@@ -84,12 +86,32 @@ impl Default for HttpOptions {
     }
 }
 
-/// Serves the RDF dataset through an HTTP SPARQL endpoint.
+/// Serve explicit dataset options through an HTTP SPARQL endpoint.
 pub fn serve_http(options: SparqldOptions, http: HttpOptions) -> SparqldResult<()> {
-    let requested_directory = options.directory;
-    let directory = requested_directory.canonicalize()?;
-    let source_patterns =
-        patterns::SourcePatterns::compile(&options.patterns).map_err(io::Error::other)?;
+    serve_http_dataset(options, http, |options, watch| {
+        Sparqld::open(options, watch)
+    })
+}
+
+/// Serve a configured HTTP dataset and reload its configuration when watching.
+pub fn serve_configured_http(
+    configuration: DatasetConfiguration,
+    resolve_http: impl FnOnce(config::HttpConfig) -> HttpOptions,
+) -> SparqldResult<()> {
+    let (options, http) = configuration.options()?;
+    serve_http_dataset(options, resolve_http(http), |_, watch| {
+        configuration.open(watch)
+    })
+}
+
+/// Bind the HTTP listener before loading sources.
+fn serve_http_dataset(
+    options: SparqldOptions,
+    http: HttpOptions,
+    initialize: impl FnOnce(SparqldOptions, bool) -> SparqldResult<Sparqld>,
+) -> SparqldResult<()> {
+    validate_service_sources(&options)?;
+    let requested_directory = options.directory.clone();
     let addresses = (http.host.as_str(), http.port)
         .to_socket_addrs()?
         .collect::<Vec<_>>();
@@ -101,76 +123,43 @@ pub fn serve_http(options: SparqldOptions, http: HttpOptions) -> SparqldResult<(
         .into());
     }
 
-    let dataset = new_dataset()?;
     let startup = server::StartupGate::new();
-    let policy = query::QueryPolicy::new(options.query_timeout);
-    let listening_server = server::start(dataset.clone(), startup.clone(), policy, addresses)?;
-    start_initialization(
-        directory,
-        requested_directory,
-        http,
-        dataset,
-        source_patterns,
-        startup,
-    )?;
+    let listening_server = server::start(startup.clone(), addresses)?;
+    match initialize(options, http.watch) {
+        Ok(dataset) => {
+            let stats = dataset.stats();
+            startup.mark_ready(dataset);
+            log_serving(&requested_directory, &http.host, http.port);
+            log::info!("{}", dataset_summary(stats));
+        }
+        Err(error) => {
+            log::error!("Could not initialize dataset: {error}");
+            startup.mark_failed();
+            std::thread::yield_now();
+            std::process::exit(1);
+        }
+    }
     listening_server.join()?;
     Ok(())
 }
 
-/// Serves the RDF dataset through a local stdio MCP server.
+/// Serve explicit dataset options through a local stdio MCP server.
 pub fn serve_mcp(options: SparqldOptions) -> SparqldResult<()> {
-    let directory = options.directory.canonicalize()?;
-    let source_patterns =
-        patterns::SourcePatterns::compile(&options.patterns).map_err(io::Error::other)?;
-    let dataset = new_dataset()?;
-    mcp::serve(
-        dataset,
-        directory,
-        source_patterns,
-        server::StartupGate::new(),
-        query::QueryPolicy::new(options.query_timeout),
-    )
+    validate_service_sources(&options)?;
+    mcp::serve(move || Sparqld::open(options, true))
 }
 
-/// Load the directory in a worker, release waiting requests, and keep its watcher alive.
-fn start_initialization(
-    directory: PathBuf,
-    requested_directory: PathBuf,
-    http: HttpOptions,
-    dataset: Store,
-    source_patterns: patterns::SourcePatterns,
-    startup: server::StartupGate,
-) -> SparqldResult<()> {
-    thread::Builder::new()
-        .name("sparqld-initializer".into())
-        .spawn(move || {
-            let initialized = if http.watch {
-                watcher::DirectoryWatcher::start_with_patterns(directory, dataset, source_patterns)
-                    .map(|(watcher, stats)| (Some(watcher), stats))
-            } else {
-                load_dataset(&directory, &dataset, &source_patterns)
-                    .map(|load| (None, load.stats()))
-            };
+/// Serve a configured MCP dataset and reload its configuration.
+pub fn serve_configured_mcp(configuration: DatasetConfiguration) -> SparqldResult<()> {
+    let (options, _) = configuration.options()?;
+    validate_service_sources(&options)?;
+    mcp::serve(move || configuration.open(true))
+}
 
-            match initialized {
-                Ok((watcher, stats)) => {
-                    startup.mark_ready();
-                    log_serving(&requested_directory, &http.host, http.port);
-                    log::info!("{}", dataset_summary(stats));
-                    if let Some(_watcher) = watcher {
-                        loop {
-                            thread::park();
-                        }
-                    }
-                }
-                Err(error) => {
-                    log::error!("Could not initialize dataset: {error}");
-                    startup.mark_failed();
-                    thread::yield_now();
-                    std::process::exit(1);
-                }
-            }
-        })?;
+/// Validate startup paths and patterns before opening a transport.
+fn validate_service_sources(options: &SparqldOptions) -> SparqldResult<()> {
+    options.directory.canonicalize()?;
+    patterns::SourcePatterns::compile(&options.patterns).map_err(io::Error::other)?;
     Ok(())
 }
 
