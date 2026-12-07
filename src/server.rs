@@ -4,17 +4,22 @@ use std::io::{self, Read};
 use std::mem;
 use std::net::SocketAddr;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
 
 use oxhttp::model::header::{ALLOW, CONTENT_TYPE};
 use oxhttp::model::{Body, Method, Request, Response, StatusCode};
 use oxhttp::{ListeningServer, Server};
 use oxigraph::io::{RdfFormat, RdfSerializer};
 use oxigraph::sparql::results::{QueryResultsFormat, QueryResultsSerializer};
-use oxigraph::sparql::{QueryEvaluationError, QueryResults, SparqlEvaluator};
+use oxigraph::sparql::{CancellationToken, QueryResults};
+#[cfg(test)]
 use oxigraph::store::Store;
 
-use crate::query::{QueryExecution, QueryPolicy};
+use crate::Sparqld;
+use crate::query::{
+    QueryError, QueryExecution, check_execution, classify_engine_error, timeout_message,
+};
+#[cfg(test)]
+use crate::query::{QueryPolicy, evaluate_sparql};
 
 /// Maximum accepted query text or request body size in bytes.
 pub(crate) const MAX_QUERY_SIZE: usize = 1024 * 1024;
@@ -37,49 +42,12 @@ pub(crate) struct QueryResponse {
     pub(crate) body: Vec<u8>,
 }
 
-/// Query failures classified for transport-specific responses.
-pub(crate) enum QueryError {
-    /// Invalid query syntax or parameters supplied by the client.
-    BadRequest(String),
-    /// A query evaluation or serialization failure.
-    Internal(String),
-    /// The query exceeded its configured elapsed-time budget.
-    Timeout(Duration),
-    /// The query was cancelled before completing.
-    Cancelled,
-}
-
-impl std::fmt::Display for QueryError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::BadRequest(message) | Self::Internal(message) => formatter.write_str(message),
-            Self::Timeout(timeout) => formatter.write_str(&timeout_message(*timeout)),
-            Self::Cancelled => formatter.write_str("Query cancelled"),
-        }
-    }
-}
-
-impl From<crate::query::Interruption> for QueryError {
-    fn from(interruption: crate::query::Interruption) -> Self {
-        match interruption {
-            crate::query::Interruption::TimedOut(timeout) => Self::Timeout(timeout),
-            crate::query::Interruption::Cancelled => Self::Cancelled,
-        }
-    }
-}
-
-/// Format a timeout duration as a client-visible diagnostic.
-pub(crate) fn timeout_message(timeout: Duration) -> String {
-    format!("Query exceeded the {} s timeout", timeout.as_secs())
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 /// Outcome of the initial directory load used to gate incoming queries.
 enum StartupState {
     /// The initial directory load is still running.
     Loading,
     /// The dataset is ready to accept queries.
-    Ready,
+    Ready(Arc<Sparqld>),
     /// Directory initialization failed and queries cannot proceed.
     Failed,
 }
@@ -100,8 +68,8 @@ impl StartupGate {
     }
 
     /// Release waiting requests after successful initialization.
-    pub(crate) fn mark_ready(&self) {
-        self.set(StartupState::Ready);
+    pub(crate) fn mark_ready(&self, dataset: Sparqld) {
+        self.set(StartupState::Ready(Arc::new(dataset)));
     }
 
     /// Release waiting requests with an initialization failure.
@@ -110,9 +78,14 @@ impl StartupGate {
     }
 
     /// Wait for initialization and return an error when it failed.
-    pub(crate) fn wait_until_ready(&self) -> Result<(), String> {
-        match self.wait()? {
-            StartupState::Ready => Ok(()),
+    pub(crate) fn wait_until_ready(&self) -> Result<Arc<Sparqld>, String> {
+        let (current, changed) = &*self.state;
+        let state = current.lock().map_err(|error| error.to_string())?;
+        let state = changed
+            .wait_while(state, |state| matches!(state, StartupState::Loading))
+            .map_err(|error| error.to_string())?;
+        match &*state {
+            StartupState::Ready(dataset) => Ok(Arc::clone(dataset)),
             StartupState::Failed => Err("Initial dataset failed to load".into()),
             StartupState::Loading => unreachable!("startup gate returned while loading"),
         }
@@ -124,29 +97,16 @@ impl StartupGate {
         *current.lock().expect("startup state lock poisoned") = state;
         changed.notify_all();
     }
-
-    /// Block until initialization has a ready or failed outcome.
-    fn wait(&self) -> Result<StartupState, String> {
-        let (state, changed) = &*self.state;
-        let mut state = state.lock().map_err(|error| error.to_string())?;
-        while *state == StartupState::Loading {
-            state = changed.wait(state).map_err(|error| error.to_string())?;
-        }
-        Ok(*state)
-    }
 }
 
 /// Bind an HTTP server serving the shared dataset on the supplied addresses.
 pub(crate) fn start(
-    dataset: Store,
     startup: StartupGate,
-    policy: QueryPolicy,
     addresses: Vec<SocketAddr>,
 ) -> io::Result<ListeningServer> {
-    let mut server =
-        Server::new(move |request| handle_shared_request(request, &dataset, &startup, &policy))
-            .with_server_name(concat!("sparqld/", env!("CARGO_PKG_VERSION")))
-            .map_err(io::Error::other)?;
+    let mut server = Server::new(move |request| handle_shared_request(request, &startup))
+        .with_server_name(concat!("sparqld/", env!("CARGO_PKG_VERSION")))
+        .map_err(io::Error::other)?;
 
     for address in addresses {
         server = server.bind(address);
@@ -156,54 +116,32 @@ pub(crate) fn start(
 }
 
 /// Reject unknown paths and wait for initialization before handling a query request.
-fn handle_shared_request(
-    request: &mut Request<Body>,
-    dataset: &Store,
-    startup: &StartupGate,
-    policy: &QueryPolicy,
-) -> Response<Body> {
+fn handle_shared_request(request: &mut Request<Body>, startup: &StartupGate) -> Response<Body> {
     if request.uri().path() != "/" {
         return text_response(StatusCode::NOT_FOUND, "Not found");
     }
 
-    match startup.wait() {
-        Ok(StartupState::Ready) => {}
-        Ok(StartupState::Failed) => {
-            return text_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Initial dataset failed to load",
-            );
-        }
-        Ok(StartupState::Loading) => unreachable!("startup gate returned while loading"),
-        Err(error) => return text_response(StatusCode::INTERNAL_SERVER_ERROR, error),
+    match startup.wait_until_ready() {
+        Ok(dataset) => handle_request(request, &dataset),
+        Err(error) => text_response(StatusCode::SERVICE_UNAVAILABLE, error),
     }
-
-    handle_request(request, dataset, policy)
 }
 
 /// Handle one HTTP request and convert protocol errors into text responses.
-fn handle_request(
-    request: &mut Request<Body>,
-    dataset: &Store,
-    policy: &QueryPolicy,
-) -> Response<Body> {
-    try_handle_request(request, dataset, policy)
+fn handle_request(request: &mut Request<Body>, dataset: &Sparqld) -> Response<Body> {
+    try_handle_request(request, dataset)
         .unwrap_or_else(|(status, message)| text_response(status, message))
 }
 
 /// Dispatch supported HTTP query forms and return protocol errors for invalid requests.
-fn try_handle_request(
-    request: &mut Request<Body>,
-    dataset: &Store,
-    policy: &QueryPolicy,
-) -> HttpResult {
+fn try_handle_request(request: &mut Request<Body>, dataset: &Sparqld) -> HttpResult {
     if request.uri().path() != "/" {
         return Err((StatusCode::NOT_FOUND, "Not found".into()));
     }
 
     match *request.method() {
         Method::GET => match query_parameter(request.uri().query().unwrap_or_default())? {
-            Some(query) => evaluate_query(dataset, &query, policy),
+            Some(query) => evaluate_query(dataset, &query),
             None if request.uri().query().is_none() => Ok(text_response(
                 StatusCode::OK,
                 "sparqld read-only SPARQL endpoint",
@@ -218,15 +156,13 @@ fn try_handle_request(
                 .map(|value| value.split(';').next().unwrap_or_default().trim());
 
             match content_type {
-                Some("application/sparql-query") => {
-                    evaluate_query(dataset, &read_body(request)?, policy)
-                }
+                Some("application/sparql-query") => evaluate_query(dataset, &read_body(request)?),
                 Some("application/x-www-form-urlencoded") => {
                     let body = read_body(request)?;
                     let query = query_parameter(&body)?.ok_or_else(|| {
                         (StatusCode::BAD_REQUEST, "Missing query parameter".into())
                     })?;
-                    evaluate_query(dataset, &query, policy)
+                    evaluate_query(dataset, &query)
                 }
                 Some("application/sparql-update") => Err(read_only_error()),
                 Some(content_type) => Err((
@@ -277,71 +213,33 @@ fn read_body(request: &mut Request<Body>) -> Result<String, HttpError> {
 }
 
 /// Run a query under the timeout policy and map failures into HTTP statuses.
-fn evaluate_query(dataset: &Store, query: &str, policy: &QueryPolicy) -> HttpResult {
-    let execution = policy.begin();
-    execute_query(dataset, query, &execution)
-        .map_err(|error| match error {
-            QueryError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
-            QueryError::Internal(message) => (StatusCode::INTERNAL_SERVER_ERROR, message),
-            QueryError::Timeout(timeout) => {
-                (StatusCode::SERVICE_UNAVAILABLE, timeout_message(timeout))
-            }
-            QueryError::Cancelled => (StatusCode::SERVICE_UNAVAILABLE, "Query cancelled".into()),
+fn evaluate_query(dataset: &Sparqld, query: &str) -> HttpResult {
+    dataset
+        .query_for_transport(query, CancellationToken::new(), serialize_query_results)
+        .map_err(|error| match error.downcast::<QueryError>() {
+            Ok(error) => match *error {
+                QueryError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
+                QueryError::Internal(message) => (StatusCode::INTERNAL_SERVER_ERROR, message),
+                QueryError::Timeout(timeout) => {
+                    (StatusCode::SERVICE_UNAVAILABLE, timeout_message(timeout))
+                }
+                QueryError::Cancelled => {
+                    (StatusCode::SERVICE_UNAVAILABLE, "Query cancelled".into())
+                }
+            },
+            Err(error) => (StatusCode::SERVICE_UNAVAILABLE, error.to_string()),
         })
         .and_then(|response| binary_response(response.content_type, response.body))
 }
 
 /// Evaluate and serialize a query with the supplied cancellation and deadline state.
-pub(crate) fn execute_query(
+#[cfg(test)]
+fn execute_query(
     dataset: &Store,
     query: &str,
     execution: &QueryExecution,
 ) -> Result<QueryResponse, QueryError> {
     serialize_query_results(evaluate_sparql(dataset, query, execution)?, execution)
-}
-
-/// Parse and evaluate SPARQL with the union of named graphs as the default graph.
-pub(crate) fn evaluate_sparql<'a>(
-    dataset: &'a Store,
-    query: &str,
-    execution: &QueryExecution,
-) -> Result<QueryResults<'a>, QueryError> {
-    let mut evaluator = SparqlEvaluator::new().with_cancellation_token(execution.token());
-    for (prefix, iri) in crate::loader::default_context_prefixes() {
-        evaluator = evaluator
-            .with_prefix(prefix, iri)
-            .expect("embedded default context prefixes are valid");
-    }
-    let mut prepared = evaluator
-        .parse_query(query)
-        .map_err(|error| QueryError::BadRequest(error.to_string()))?;
-    prepared.dataset_mut().set_default_graph_as_union();
-    prepared
-        .on_store(dataset)
-        .execute()
-        .map_err(|error| classify_engine_error(execution, error))
-}
-
-/// Maps an engine error to a timeout or cancellation when the query was
-/// interrupted, and otherwise reports an internal failure.
-pub(crate) fn classify_engine_error(
-    execution: &QueryExecution,
-    error: QueryEvaluationError,
-) -> QueryError {
-    if matches!(error, QueryEvaluationError::Cancelled) {
-        return execution
-            .check()
-            .map_or(QueryError::Cancelled, QueryError::from);
-    }
-    QueryError::Internal(error.to_string())
-}
-
-/// Reports whether the deadline has passed or the query was cancelled.
-pub(crate) fn check_execution(execution: &QueryExecution) -> Result<(), QueryError> {
-    match execution.check() {
-        Some(interruption) => Err(interruption.into()),
-        None => Ok(()),
-    }
 }
 
 /// Serialize results as JSON or Turtle while checking cancellation and deadlines.
@@ -701,7 +599,6 @@ mod tests {
         let startup = StartupGate::new();
         let (started_sender, started) = mpsc::channel();
 
-        let get_dataset = dataset.clone();
         let get_startup = startup.clone();
         let get_started = started_sender.clone();
         let get = thread::spawn(move || {
@@ -711,19 +608,13 @@ mod tests {
                 .uri("/?query=ASK%20%7B%20%3Fs%20%3Fp%20%3Fo%20%7D")
                 .body(Body::default())
                 .unwrap();
-            let response = handle_shared_request(
-                &mut request,
-                &get_dataset,
-                &get_startup,
-                &QueryPolicy::new(None),
-            );
+            let response = handle_shared_request(&mut request, &get_startup);
             (
                 response.status().as_u16(),
                 response.into_body().to_string().unwrap(),
             )
         });
 
-        let post_dataset = dataset.clone();
         let post_startup = startup.clone();
         let post = thread::spawn(move || {
             started_sender.send(()).unwrap();
@@ -733,12 +624,7 @@ mod tests {
                 .header(CONTENT_TYPE, "application/sparql-query")
                 .body(Body::from("ASK { ?s ?p ?o }"))
                 .unwrap();
-            let response = handle_shared_request(
-                &mut request,
-                &post_dataset,
-                &post_startup,
-                &QueryPolicy::new(None),
-            );
+            let response = handle_shared_request(&mut request, &post_startup);
             (
                 response.status().as_u16(),
                 response.into_body().to_string().unwrap(),
@@ -751,7 +637,7 @@ mod tests {
         assert!(!get.is_finished());
         assert!(!post.is_finished());
 
-        startup.mark_ready();
+        startup.mark_ready(Sparqld::from_store(dataset, QueryPolicy::new(None)));
 
         for (status, body) in [get.join().unwrap(), post.join().unwrap()] {
             assert_eq!(status, StatusCode::OK.as_u16());
@@ -761,7 +647,6 @@ mod tests {
 
     #[test]
     fn rejects_root_requests_after_startup_fails() {
-        let dataset = Store::new().unwrap();
         let startup = StartupGate::new();
         startup.mark_failed();
         let mut request = Request::builder()
@@ -770,8 +655,7 @@ mod tests {
             .body(Body::default())
             .unwrap();
 
-        let response =
-            handle_shared_request(&mut request, &dataset, &startup, &QueryPolicy::new(None));
+        let response = handle_shared_request(&mut request, &startup);
 
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(
@@ -782,7 +666,6 @@ mod tests {
 
     #[test]
     fn rejects_unknown_paths_while_starting() {
-        let dataset = Store::new().unwrap();
         let startup = StartupGate::new();
         let mut request = Request::builder()
             .method(Method::GET)
@@ -790,8 +673,7 @@ mod tests {
             .body(Body::default())
             .unwrap();
 
-        let response =
-            handle_shared_request(&mut request, &dataset, &startup, &QueryPolicy::new(None));
+        let response = handle_shared_request(&mut request, &startup);
 
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
@@ -834,7 +716,8 @@ mod tests {
         if let Some(content_type) = content_type {
             request = request.header(CONTENT_TYPE, content_type);
         }
-        handle_request(&mut request.body(body.into()).unwrap(), dataset, policy)
+        let dataset = Sparqld::from_store(dataset.clone(), policy.clone());
+        handle_request(&mut request.body(body.into()).unwrap(), &dataset)
     }
 
     /// Builds a store whose every triple matches an unbound triple pattern, so
