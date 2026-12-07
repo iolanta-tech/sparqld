@@ -1,11 +1,8 @@
 //! Expose live read-only queries and investigation prompts through stdio MCP.
 
-use std::path::PathBuf;
-
 use oxigraph::{
     model::{Term, vocab::xsd},
-    sparql::QueryResults,
-    store::Store,
+    sparql::{CancellationToken, QueryResults},
 };
 use rmcp::{
     ServerHandler, ServiceExt,
@@ -19,53 +16,36 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    SparqldResult,
-    patterns::SourcePatterns,
-    query::{QueryExecution, QueryPolicy},
-    server::{
-        MAX_QUERY_SIZE, QueryError, check_execution, classify_engine_error, evaluate_sparql,
-        serialize_query_results,
-    },
-    watcher::DirectoryWatcher,
+    Sparqld, SparqldResult,
+    query::{QueryError, QueryExecution, check_execution, classify_engine_error},
+    server::{MAX_QUERY_SIZE, StartupGate, serialize_query_results},
 };
 
-/// Serve stdio MCP requests while initializing and watching the selected directory.
+/// Serve stdio MCP requests while initializing the dataset.
 pub(crate) fn serve(
-    dataset: Store,
-    directory: PathBuf,
-    source_patterns: SourcePatterns,
-    startup: crate::server::StartupGate,
-    policy: QueryPolicy,
+    initialize: impl FnOnce() -> SparqldResult<Sparqld> + Send + 'static,
 ) -> SparqldResult<()> {
     tokio::runtime::Runtime::new()?.block_on(async move {
+        let startup = StartupGate::new();
         let server = McpServer {
-            dataset: dataset.clone(),
             startup: startup.clone(),
-            policy,
         };
         let service = server.serve(stdio()).await?;
 
-        let initialization = tokio::task::spawn_blocking(move || {
-            DirectoryWatcher::start_with_patterns(directory, dataset, source_patterns)
-        })
-        .await;
-        let _watcher = match initialization {
-            Ok(Ok((watcher, stats))) => {
-                log::info!("{}", crate::dataset_summary(stats));
-                startup.mark_ready();
-                Some(watcher)
+        match tokio::task::spawn_blocking(initialize).await {
+            Ok(Ok(dataset)) => {
+                log::info!("{}", crate::dataset_summary(dataset.stats()));
+                startup.mark_ready(dataset);
             }
             Ok(Err(error)) => {
                 log::error!("Could not initialize dataset: {error}");
                 startup.mark_failed();
-                None
             }
             Err(error) => {
                 log::error!("Dataset initialization task failed: {error}");
                 startup.mark_failed();
-                None
             }
-        };
+        }
 
         service.waiting().await?;
         Ok(())
@@ -73,14 +53,10 @@ pub(crate) fn serve(
 }
 
 #[derive(Clone)]
-/// MCP handlers sharing the live dataset, startup gate, and query policy.
+/// MCP handlers waiting for the live dataset.
 struct McpServer {
-    /// Live dataset queried by MCP requests.
-    dataset: Store,
     /// Gate delaying queries until directory initialization finishes.
-    startup: crate::server::StartupGate,
-    /// Timeout policy applied to each incoming query.
-    policy: QueryPolicy,
+    startup: StartupGate,
 }
 
 /// Cancel an engine query when its request handler is dropped.
@@ -128,24 +104,25 @@ impl McpServer {
 
         let startup = self.startup.clone();
         let readiness = tokio::task::spawn_blocking(move || startup.wait_until_ready()).await;
-        match readiness {
-            Ok(Ok(())) => {}
+        let dataset = match readiness {
+            Ok(Ok(dataset)) => dataset,
             Ok(Err(error)) => return error_result(error),
             Err(error) => return error_result(error),
-        }
+        };
 
-        let execution = self.policy.begin();
-        let engine_token = execution.token();
+        let engine_token = CancellationToken::new();
         let _cancel_on_drop = CancelEngineOnDrop(engine_token.clone());
-        let dataset = self.dataset.clone();
+        let worker_token = engine_token.clone();
         let query = parameters.query;
-        let mut worker =
-            tokio::task::spawn_blocking(move || query_dataset(&dataset, &query, &execution));
+        let mut worker = tokio::task::spawn_blocking(move || {
+            dataset.query_for_transport(&query, worker_token, pack_results)
+        });
 
         tokio::select! {
             _ = request_ct.cancelled() => {
                 engine_token.cancel();
-                tool_result(worker.await)
+                worker.abort();
+                error_result(QueryError::Cancelled)
             }
             response = &mut worker => tool_result(response),
         }
@@ -182,12 +159,11 @@ impl McpServer {
 impl ServerHandler for McpServer {}
 
 /// Evaluate a query and package its results as MCP structured content.
-fn query_dataset(
-    dataset: &Store,
-    query: &str,
+fn pack_results(
+    results: QueryResults<'_>,
     execution: &QueryExecution,
 ) -> Result<CallToolResult, QueryError> {
-    let output = match evaluate_sparql(dataset, query, execution)? {
+    let output = match results {
         QueryResults::Graph(triples) => {
             let mut packed = Vec::new();
             for triple in triples {
@@ -213,7 +189,7 @@ fn query_dataset(
 
 /// Convert a query worker's result or join failure into an MCP response.
 fn tool_result(
-    response: Result<Result<CallToolResult, QueryError>, tokio::task::JoinError>,
+    response: Result<SparqldResult<CallToolResult>, tokio::task::JoinError>,
 ) -> CallToolResult {
     match response {
         Ok(Ok(result)) => result,
@@ -242,4 +218,50 @@ fn term_json(term: Term) -> Value {
 /// Build an MCP error result from a displayable diagnostic.
 fn error_result(error: impl std::fmt::Display) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(error.to_string())])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    /// A cancelled query response must not wait for configuration publication.
+    #[tokio::test]
+    async fn cancels_while_waiting_for_the_configuration_lock() {
+        let startup = StartupGate::new();
+        startup.mark_ready(Sparqld::from_store(
+            crate::new_dataset().unwrap(),
+            crate::query::QueryPolicy::new(None),
+        ));
+        let dataset = startup.wait_until_ready().unwrap();
+        let lock = dataset.hold_configuration_lock();
+        let server = McpServer { startup };
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        let request_token = cancellation.clone();
+        let worker = tokio::spawn(async move {
+            server
+                .query(
+                    Parameters(QueryParameters {
+                        query: "ASK {}".into(),
+                    }),
+                    request_token,
+                )
+                .await
+        });
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!worker.is_finished());
+        cancellation.cancel();
+        let result = tokio::time::timeout(Duration::from_secs(1), worker).await;
+        drop(lock);
+        let response = result
+            .expect("cancellation waited for the dataset lock")
+            .unwrap();
+        assert_eq!(response.is_error, Some(true));
+        assert_eq!(
+            response.content[0].as_text().unwrap().text,
+            "Query cancelled"
+        );
+    }
 }
