@@ -1,10 +1,25 @@
-[tool.poetry]
+[project]
 name = "mkdocs-macros-sparqld"
-version = "0.3.2"
+version = "0.3.3"
 description = "mkdocs-macros pluglet for build-time sparqld queries"
-authors = ["Anatoly Scherbakov <anatoly@yeti.sh>"]
+authors = [{ name = "Anatoly Scherbakov", email = "anatoly@yeti.sh" }]
 license = "Apache-2.0 OR MIT"
 readme = "mkdocs_macros_sparqld/README.md"
+requires-python = ">=3.13,<4.0"
+dependencies = [
+  "mkdocs-macros-plugin>=1.5.0",
+  "networkx>=3.4,<4",
+  "pydantic>=2,<3",
+  "pyoxigraph>=0.5,<0.6",
+  "sparqld>=0.1,<0.2",
+]
+
+[project.urls]
+Homepage = "https://github.com/iolanta-tech/sparqld"
+Documentation = "https://sparqld.iolanta.tech/reference/integrations/mkdocs/"
+Repository = "https://github.com/iolanta-tech/sparqld"
+
+[tool.poetry]
 packages = [{ include = "mkdocs_macros_sparqld" }]
 include = [
   { path = "LICENSE-APACHE", format = ["sdist", "wheel"] },
@@ -41,19 +56,19 @@ exclude = [
   "uv.lock",
 ]
 
-[tool.poetry.urls]
-Homepage = "https://github.com/iolanta-tech/sparqld"
-Documentation = "https://sparqld.iolanta.tech/reference/integrations/mkdocs/"
-Repository = "https://github.com/iolanta-tech/sparqld"
-
 [tool.poetry.dependencies]
 python = ">=3.13,<4.0"
 mkdocs-macros-plugin = ">=1.5.0"
 pydantic = ">=2,<3"
-sh = ">=2.4,<3"
 networkx = ">=3.4,<4"
+pyoxigraph = ">=0.5,<0.6"
+sparqld = { path = "sparqld-python", develop = true }
+
+[tool.uv.sources]
+sparqld = { path = "sparqld-python", editable = true }
 
 [tool.poetry.group.dev.dependencies]
+sh = ">=2.4,<3"
 jeeves-shell = { version = "2.3.4", extras = ["all"] }
 matplotlib = ">=3.10.0"
 mkdocs-awesome-pages-plugin = ">=2.10.1"

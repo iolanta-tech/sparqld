@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from ruamel.yaml import YAML
-from serving import WAIT_SECONDS, Server, _query
+from serving import WAIT_SECONDS, Server, execute_query
 
 from mkdocs_macros_sparqld.render import SelectResult
 
@@ -32,7 +32,7 @@ YAML_CODEC = YAML()
 PANIC = 'The remote context stack is invalid'
 
 
-def _dump(path: Path, document: dict) -> None:
+def dump(path: Path, document: dict) -> None:
     with path.open('w') as stream:
         YAML_CODEC.dump(document, stream)
 
@@ -65,7 +65,7 @@ class YamlDocument:
 
     def save(self) -> None:
         """Write the document back to its path."""
-        _dump(self.path, self.body)
+        dump(self.path, self.body)
 
 
 class ReloadExpectation:
@@ -123,7 +123,7 @@ KNOWN_PANIC = pytest.mark.xfail(
 )
 
 
-def _install(
+def install(
     project: Path,
     template: str,
     destination: str | None = None,
@@ -135,7 +135,7 @@ def _install(
     (project / (destination or template)).write_text(text)
 
 
-def _wait_state(
+def wait_state(
     server: Server,
     names: list[str],
     failures: list[str],
@@ -151,7 +151,7 @@ def _wait_state(
     while time.monotonic() < deadline:
         assert server.process.poll() is None
         with suppress(OSError):
-            responses = [_query(server.endpoint, query) for _, query in QUERIES]
+            responses = [execute_query(server.endpoint, query) for _, query in QUERIES]
             actual = [
                 response.rows()
                 if isinstance(response, SelectResult)
@@ -165,10 +165,10 @@ def _wait_state(
 
 
 @contextmanager
-def _recognize_panic(log: Path) -> Generator[None]:
+def recognize_panic(log: Path) -> Generator[None]:
     try:
         yield
-    except pytest.fail.Exception:
+    except (AssertionError, pytest.fail.Exception):
         if PANIC in log.read_text():
             raise ContextStackPanic(log.read_text()) from None
         raise

@@ -1,0 +1,16 @@
+[package]
+name = "sparqld-python"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+[lib]
+name = "native"
+crate-type = ["cdylib"]
+
+[dependencies]
+oxigraph = { version = "0.5", default-features = false }
+pyo3 = { version = "0.28", features = ["abi3-py311"] }
+sparqld = { path = ".." }

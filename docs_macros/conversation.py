@@ -4,7 +4,7 @@ from pathlib import Path
 
 from docs_macros.locations import CONVERSATIONS_DIR, github_url, indent_block
 
-_MESSAGE_HEADING = """
+MESSAGE_HEADING = """
 **{speaker}**<span class="agent-message__source" markdown>[`{filename}`]({url})</span>
 """.strip()
 
@@ -23,7 +23,7 @@ def message_url(name: str, path: Path, repo_url: str) -> str:
 
 
 def message_heading(speaker: str, path: Path, url: str) -> str:
-    return _MESSAGE_HEADING.format(
+    return MESSAGE_HEADING.format(
         speaker=speaker,
         filename=path.name,
         url=url,

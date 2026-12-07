@@ -15,8 +15,8 @@ description: Build-time sparqld queries for MkDocs through the mkdocs-macros-spa
 
 [`mkdocs-macros-sparqld`](https://pypi.org/project/mkdocs-macros-sparqld/) is an
 [mkdocs-macros](https://mkdocs-macros-plugin.readthedocs.io/) pluglet. During
-`mkdocs build` or `mkdocs serve` it starts a read-only `sparqld` endpoint over a
-configured directory and expands SPARQL macros into the rendered pages.
+`mkdocs build` or `mkdocs serve` it opens a read-only sparqld dataset and
+expands SPARQL macros into the rendered pages.
 
 This documentation site uses the pluglet for its live SPARQL examples.
 
@@ -26,9 +26,6 @@ This documentation site uses the pluglet for its live SPARQL examples.
 pip install mkdocs-macros-sparqld
 ```
 
-Also install the [`sparqld`](https://crates.io/crates/sparqld) binary and keep it
-on `PATH` unless you override `extra.sparqld.binary` below.
-
 ## :material-file-cog-outline: Required configuration
 
 Register the pluglet with mkdocs-macros:
@@ -37,8 +34,11 @@ Register the pluglet with mkdocs-macros:
 {% include 'reference/integrations/mkdocs-macros.yml' %}
 ```
 
-Nothing else is required when `sparqld` is on `PATH` and the served tree is the
-project's `docs/` directory.
+The pluglet reads `sparqld.toml` next to `mkdocs.yml` when present. If that
+file omits `directory`, the pluglet uses the directory containing the file.
+Without a configuration file, it uses the MkDocs documentation directory.
+In that case, sparqld also reads a `sparqld.toml` in the documentation
+directory if present.
 
 ## :material-tune-variant: Optional customization
 
@@ -50,8 +50,10 @@ Override defaults under `extra.sparqld` only when you need them:
 
 | Key | Default | When to set it |
 | --- | --- | --- |
-| `directory` | `docs` | The RDF tree is not `docs/` (for example `data/`) |
-| `binary` | `sparqld` | The executable is not on `PATH`, or you want a project-local build such as `target/debug/sparqld` |
+| `config` | `sparqld.toml` | Select a configuration file relative to the MkDocs project root. |
+| `directory` | Configuration file or MkDocs documentation directory | Override the source directory. |
+| `patterns` | Configuration file | Select source files with glob patterns. |
+| `query_timeout` | Configuration file | Set the query time limit in seconds. |
 
 ## :material-function-variant: Macros and filters
 
@@ -71,7 +73,9 @@ dict per row, keys are variable names).
 ### `stored_sparql`
 
 Run a `.rq` file whose path is relative to the MkDocs project root (the
-directory that contains `mkdocs.yml`).
+directory that contains `mkdocs.yml`). Save this example as `docs/queries/names.rq`:
+
+{{ source('docs/queries/names.rq', title='names.rq') }}
 
 {% raw %}
 ```markdown
@@ -94,8 +98,8 @@ Render `SELECT` bindings as a Markdown table. Pipe the result of `sparql` or
 
 ## :material-code-braces: Programmatic helpers
 
-A local MkDocs macros module can reuse the same endpoint:
+A local MkDocs macros module can query the shared `env.sparqld` instance:
 
 ```python
-{% include 'reference/integrations/endpoint_query.py' %}
+{% include 'reference/integrations/dataset_query.py' %}
 ```

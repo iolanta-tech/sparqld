@@ -7,10 +7,10 @@ import sh
 from jeeves.repository import PROJECT_ROOT, SH_CWD
 
 LineIndex = dict[str, set[int]]
-_HUNK_HEADER = re.compile(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@')
+HUNK_HEADER = re.compile(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@')
 
 
-def _git_diff(*revisions: str) -> str:
+def git_diff(*revisions: str) -> str:
     return str(
         sh.git(
             'diff',
@@ -25,8 +25,8 @@ def _git_diff(*revisions: str) -> str:
 
 def modified_lines(base: str = 'HEAD') -> LineIndex:
     """Return changed line numbers since `base`, plus uncommitted lines."""
-    lines = diff_lines(_git_diff(f'{base}...HEAD'))
-    diff_lines(_git_diff('HEAD'), lines)
+    lines = diff_lines(git_diff(f'{base}...HEAD'))
+    diff_lines(git_diff('HEAD'), lines)
     untracked = str(
         sh.git(
             'ls-files',
@@ -65,7 +65,7 @@ def opened_path(row: str) -> str | None:
 
 
 def record_hunk(lines: dict[str, set[int]], current: str, row: str) -> None:
-    header = _HUNK_HEADER.match(row)
+    header = HUNK_HEADER.match(row)
     if header is None:
         return
     start = int(header.group(1))

@@ -1,94 +1,50 @@
-"""Shell and command admonitions for documentation macros."""
+"""Command and recorded HTTP response admonitions."""
 
 import json
-import os
-import subprocess
 from pathlib import Path
+from types import MappingProxyType
 
-from docs_macros.locations import ROOT_DIR, indent_block
-from mkdocs_macros_sparqld import stop_server
+from docs_macros.locations import CLIENTS_DIR, ROOT_DIR, indent_block
+from mkdocs_macros_sparqld.render import SelectResult
 
-
-def command_text(command: list[str]) -> str:
-    return ' '.join(map(str, command))
-
-
-def run_command(
-    command: str | list[str],
-    expected: str | None = None,
-    environment: dict[str, str] | None = None,
-    cwd: Path = ROOT_DIR,
-    shell: bool = False,
-) -> str:
-    if isinstance(command, str):
-        argv = ['/bin/sh', '-c', command]
-    else:
-        argv = command
-    rendered_command = command_text(argv)
-    try:
-        completed_process = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            check=True,
-            cwd=cwd,
-            env=environment,
-        )
-    except FileNotFoundError as error:
-        stop_server()
-        raise RuntimeError(
-            f'Required documentation command `{argv[0]}` was not found.'
-        ) from error
-    except subprocess.CalledProcessError as error:
-        stop_server()
-        detail = (error.stderr or error.stdout).strip()
-        raise RuntimeError(
-            f'Documentation command failed: {rendered_command}\n{detail}'
-        ) from error
-    output = completed_process.stdout.strip()
-    if expected and expected not in output:
-        stop_server()
-        raise RuntimeError(
-            f'Documentation command did not return `{expected}`:\n{rendered_command}\n{output}',
-        )
-    return output
+HTTP_EXAMPLES = MappingProxyType(
+    {
+        'curl-get': (CLIENTS_DIR / 'curl-get.sh', 'ask'),
+        'curl-post-body': (CLIENTS_DIR / 'curl-post-body.sh', 'ask'),
+        'curl-post-form': (CLIENTS_DIR / 'curl-post-form.sh', 'ask'),
+        'sparqlwrapper': (
+            'python sparqlwrapper.py',
+            'select',
+        ),
+        'comunica': (
+            'node comunica.mjs',
+            'select',
+        ),
+    }
+)
 
 
-def shell(
-    command: str,
-    env: dict[str, str] | None = None,
-    output_format: str | None = None,
-    indent: int = 0,
-) -> str:
-    """Run a shell command and render its JSON output."""
-    if output_format is None:
-        output_format = json.__name__
-    if output_format != json.__name__:
-        raise ValueError(f'Unsupported shell output format: {output_format}')
-    try:
-        output = json.dumps(
-            json.loads(
-                run_command(
-                    command,
-                    environment={
-                        **os.environ,
-                        **{
-                            name: str(env_value)
-                            for name, env_value in (env or {}).items()
-                        },
-                    },
-                    shell=True,
-                )
-            ),
-            indent=2,
-        )
-    except json.JSONDecodeError as error:
-        stop_server()
-        raise RuntimeError(
-            f'Documentation shell command did not return JSON: {command}'
-        ) from error
-    rendered = f'```console\n{command}\n```\n\n```{json.__name__} title="Response"\n{output}\n```'
-    return indent_block(rendered, indent)
+def http_example_response(name: str) -> dict | list[dict[str, str]]:
+    """Return the recorded SPARQL result in the client's output format."""
+    _, query_name = HTTP_EXAMPLES[name]
+    captures = ROOT_DIR / 'tests/examples/http-clients/results'
+    captured = (captures / query_name / 'results.json').read_text(encoding='utf-8')
+    if name == 'comunica':
+        return SelectResult.model_validate_json(captured).rows()
+    return json.loads(captured)
+
+
+def http_example(name: str, indent: int = 0) -> str:
+    """Show a command beside its recorded HTTP result."""
+    example_command, _ = HTTP_EXAMPLES[name]
+    if isinstance(example_command, Path):
+        example_command = example_command.read_text(encoding='utf-8').rstrip()
+    response = http_example_response(name)
+    result_lines = [
+        f'```console\n{example_command}\n```',
+        f'```json title="Response"\n{json.dumps(response, indent=2)}\n```',
+    ]
+    return indent_block('\n\n'.join(result_lines), indent)
 
 
 def command(command_text: str, indent: int = 0) -> str:

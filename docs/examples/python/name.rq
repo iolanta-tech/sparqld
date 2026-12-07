@@ -1,0 +1,3 @@
+SELECT ?subject ?name WHERE {
+  ?subject <https://schema.org/name> ?name .
+}

@@ -34,7 +34,6 @@ These commands now use the configured endpoint:
 ```console
 sq graphs
 sq any
-sq -f docs/queries/names.rq
 ```
 
 ## :material-code-braces: Use configured prefixes
@@ -42,9 +41,11 @@ sq -f docs/queries/names.rq
 `sq` injects configured prefixes together with its built-in prefix set before
 sending a query. This query uses both project-specific prefixes:
 
-{{ source('docs/queries/sq-named-graph.rq') }}
+Save it as `query.rq`:
 
-{{ command('sq -f docs/queries/sq-named-graph.rq') }}
+{{ source('docs/queries/sq-named-graph.rq', title='query.rq') }}
+
+{{ command('sq -f query.rq') }}
 
 Add `-v` to a command, as in `sq -v graphs`, to see the selected endpoint and
 expanded query. Use `sq endpoints` to list configured endpoints.

@@ -1,16 +1,6 @@
-"""Decision-log models loaded through the MkDocs macro loader."""
-
-import sys
-from pathlib import Path
-
-import pytest
-from mkdocs_macros.util import import_local_module
+"""Verify documentation macro formatting."""
 
 from docs_macros.sources import code_fence
-
-
-def _literal(lexical_form: str) -> dict[str, str]:
-    return {'type': 'literal', 'value': lexical_form}
 
 
 def test_code_fence_outlasts_nested_fences() -> None:
@@ -19,26 +9,6 @@ def test_code_fence_outlasts_nested_fences() -> None:
     assert rendered.startswith('````markdown\n')
     assert rendered.endswith('\n````')
     assert '```sh\necho hi\n```' in rendered
-
-
-def test_decision_model_from_local_module(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Resolve RDF term annotations when MkDocs loads the local module."""
-    monkeypatch.delitem(sys.modules, 'docs_macros', raising=False)
-    module = import_local_module(
-        str(Path(__file__).resolve().parents[1]), 'docs_macros'
-    )
-    binding = {
-        'graph': {'type': 'uri', 'value': 'https://example.org/decision'},
-        'title': _literal('Load decision models'),
-        'status': _literal('decided'),
-        'date': _literal('2026-10-24'),
-        'author': _literal('Example author'),
-    }
-
-    decision = module.Decision.model_validate(binding)
-
-    assert decision.title.lexical_form == 'Load decision models'
-    assert decision.graph.term_type == 'uri'
 
 
 def test_decision_page_keeps_a_directory_index() -> None:

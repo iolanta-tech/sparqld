@@ -2,4 +2,5 @@ title: Integrations
 collapse: false
 nav:
   - index.md
+  - Python: python.md
   - MkDocs: mkdocs.md

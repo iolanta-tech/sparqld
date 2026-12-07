@@ -1,5 +1,26 @@
 //! Exercise live stdio MCP queries, reloads, and timeout recovery.
 
+// @todo(riddles-integration): Serve Riddles output through sparqld.
+// description: >
+//   Build or use the real `riddles` executable and start sparqld with
+//   `--extractor riddles`. Use Python and Rust fixture files containing valid
+//   riddle annotations and a cross-file blocked-by edge. Query the live endpoint
+//   to prove every riddle's global IRI, type, headline, description, source URL,
+//   line metadata, dependency edge, and host-owned contribution graph.
+//
+//   Prove that malformed Riddles input becomes a catalog failure without
+//   blocking valid native or documentation sources. The fixture uses only
+//   descriptor-driven registration and the real Riddles executable.
+// tests:
+//   - Query the real endpoint rather than mocking subprocess output.
+//   - Cover malformed annotation and nonzero extraction failures as catalogued
+//     extractor failures.
+// blocked-by:
+//   - extractor-contributions
+//   - extractor-reload
+//   - riddles-cli
+//   - extractor-registration
+
 use std::{
     fs,
     future::Future,
@@ -255,6 +276,65 @@ async fn mcp_loads_selected_configuration_and_watches_with_http_watch_disabled()
         assert!(Instant::now() < deadline, "the MCP dataset did not reload");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    fs::write(settings.join("custom.toml"), "directory = [").unwrap();
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    loop {
+        let response = query(&client, "ASK {}").await;
+        if response.is_error == Some(true) {
+            assert!(
+                response.content[0]
+                    .as_text()
+                    .unwrap()
+                    .text
+                    .contains("invalid configuration")
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the MCP server accepted malformed configuration"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let replacement = settings.join("replacement");
+    fs::create_dir(&replacement).unwrap();
+    write_turtle_source(&replacement.join("data.ttl"), "replacement");
+    write_turtle_source(&replacement.join("skipped.ttl"), "skipped");
+    fs::write(
+        settings.join("custom.toml"),
+        r#"directory = "replacement"
+patterns = ["skipped.ttl"]
+[http]
+watch = false"#,
+    )
+    .unwrap();
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    loop {
+        let response = query(
+            &client,
+            r#"ASK FROM NAMED <sparqld:data.ttl> { GRAPH <sparqld:data.ttl> { <urn:subject> <urn:predicate> "replacement" } }"#,
+        ).await;
+        if response
+            .structured_content
+            .as_ref()
+            .is_some_and(|value| value["boolean"] == true)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the MCP replacement dataset did not load"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let response = query(
+        &client,
+        r#"ASK FROM <sparqld:skipped.ttl> { <urn:subject> <urn:predicate> "skipped" }"#,
+    )
+    .await;
+    assert_eq!(response.structured_content.unwrap()["boolean"], false);
+
     complete_within(client.close_with_timeout(REQUEST_TIMEOUT))
         .await
         .unwrap();

@@ -15,7 +15,7 @@ ADR_STATUS = MappingProxyType(
 )
 
 
-_ADR_STATUS_ADMONITION = MappingProxyType(
+ADR_STATUS_ADMONITION = MappingProxyType(
     {
         'draft': 'note',
         'undecided': 'warning',
@@ -24,7 +24,7 @@ _ADR_STATUS_ADMONITION = MappingProxyType(
 )
 
 
-_UNIVERSE_STATUS = MappingProxyType(
+UNIVERSE_STATUS = MappingProxyType(
     {
         'chosen': ('success', 'Chosen'),
         'excluded': ('failure', 'Excluded'),
@@ -44,7 +44,7 @@ def human_date(date_value: str | date | None) -> str:
 
 def adr_metadata(value_date: str | date | None, status: str) -> str:
     status_key = str(status).lower()
-    kind = _ADR_STATUS_ADMONITION.get(status_key, 'note')
+    kind = ADR_STATUS_ADMONITION.get(status_key, 'note')
     parts = []
 
     if status:
@@ -65,7 +65,7 @@ def universe_metadata(adr_path: str, status: str) -> str:
     """Render the relationship and status of a supporting alternative page."""
     status_key = str(status).lower()
     unknown_status = ('note', str(status).title())
-    kind, label = _UNIVERSE_STATUS.get(status_key, unknown_status)
+    kind, label = UNIVERSE_STATUS.get(status_key, unknown_status)
     article = label.lower()
     return f'!!! {kind} "{label} alternative universe"\n\n    This is the {article} alternative universe from the [parent ADR]({adr_path}).\n'
 

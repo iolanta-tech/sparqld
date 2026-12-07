@@ -14,32 +14,20 @@ description: Send SPARQL Protocol requests to sparqld with curl.
 # :material-web: `curl`
 
 [`curl`](https://curl.se/) sends SPARQL Protocol requests directly over HTTP.
-Each example is executed during the documentation build.
+Save this query as `query.rq`:
+
+{{ source('docs/queries/ask-data.rq', title='query.rq') }}
+
+Set `PORT` to your server's port. Run each command from the directory containing `query.rq`.
 
 === "GET"
 
-{{ shell(
-    'curl --silent --show-error --fail-with-body --get "http://127.0.0.1:$PORT/" \\\n'
-    ~ '  --data-urlencode "query=ASK { ?subject ?predicate ?object }"',
-    env={'PORT': sparqld_port},
-    indent=4,
-) }}
+{{ http_example('curl-get', indent=4) }}
 
 === "POST query body"
 
-{{ shell(
-    'curl --silent --show-error --fail-with-body "http://127.0.0.1:$PORT/" \\\n'
-    ~ '  --header "Content-Type: application/sparql-query" \\\n'
-    ~ '  --data-binary "ASK { ?subject ?predicate ?object }"',
-    env={'PORT': sparqld_port},
-    indent=4,
-) }}
+{{ http_example('curl-post-body', indent=4) }}
 
 === "POST form"
 
-{{ shell(
-    'curl --silent --show-error --fail-with-body "http://127.0.0.1:$PORT/" \\\n'
-    ~ '  --data-urlencode "query=ASK { ?subject ?predicate ?object }"',
-    env={'PORT': sparqld_port},
-    indent=4,
-) }}
+{{ http_example('curl-post-form', indent=4) }}

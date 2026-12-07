@@ -20,27 +20,27 @@ def drop_content_url(project: Path) -> None:
 
 def register_old(project: Path) -> None:
     """Register urn:context:second on body.yamlld with the old name term."""
-    _dump_yaml(project / 'body.yamlld', _registered_body('urn:old'))
+    dump_yaml(project / 'body.yamlld', registered_body('urn:old'))
 
 
 def register_new(project: Path) -> None:
     """Point registration at alternate.yamlld with the new name term."""
-    _dump_yaml(project / 'body.yamlld', {'@context': {'name': 'urn:old'}})
-    _dump_yaml(project / 'alternate.yamlld', _registered_body('urn:new'))
+    dump_yaml(project / 'body.yamlld', {'@context': {'name': 'urn:old'}})
+    dump_yaml(project / 'alternate.yamlld', registered_body('urn:new'))
 
 
 def register_ambiguous(project: Path) -> None:
     """Register the same context URL from both body and alternate files."""
-    _dump_yaml(project / 'body.yamlld', _registered_body('urn:old'))
-    _dump_yaml(project / 'alternate.yamlld', _registered_body('urn:new'))
+    dump_yaml(project / 'body.yamlld', registered_body('urn:old'))
+    dump_yaml(project / 'alternate.yamlld', registered_body('urn:new'))
 
 
-def _dump_yaml(path: Path, document: dict) -> None:
+def dump_yaml(path: Path, document: dict) -> None:
     with path.open('w') as stream:
         YAML_CODEC.dump(document, stream)
 
 
-def _registered_body(name_term: str) -> dict:
+def registered_body(name_term: str) -> dict:
     return {
         '@context': {'name': name_term},
         '@type': 'http://www.w3.org/ns/json-ld#Context',

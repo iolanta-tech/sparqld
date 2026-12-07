@@ -13,9 +13,7 @@ Full documentation:
 pip install mkdocs-macros-sparqld
 ```
 
-The pluglet requires a POSIX environment because it uses `sh` to start the
-server. Install [`sparqld`](https://crates.io/crates/sparqld) 0.1.9 or later on
-`PATH`, or point `extra.sparqld.binary` at the executable.
+The pluglet opens a read-only dataset with the sparqld Python API.
 
 ## Configuration
 
@@ -27,11 +25,11 @@ plugins:
       modules: [mkdocs_macros_sparqld]
 ```
 
-The pluglet reads `sparqld.toml` next to `mkdocs.yml`. If the file is missing,
-the pluglet creates it with `directory = "docs"`. It uses the file's source
-settings and uses `docs/` if the file omits `directory`. It starts a temporary
-HTTP server on a free port on localhost.
-The server loads the dataset once.
+The pluglet reads `sparqld.toml` next to `mkdocs.yml` when present. If the file
+omits `directory`, it uses the directory containing that file. Without a
+configuration file, it uses the MkDocs documentation directory. The pluglet
+also reads a `sparqld.toml` in that directory if present. The pluglet loads the
+dataset once per build.
 
 Optional overrides under `extra.sparqld`:
 
@@ -39,11 +37,10 @@ Optional overrides under `extra.sparqld`:
 extra:
   sparqld:
     directory: data                    # overrides sparqld.toml for MkDocs
-    binary: target/debug/sparqld       # default: sparqld on PATH
 ```
 
-If you set `extra.sparqld.directory`, the pluglet uses it to seed a new
-`sparqld.toml`. An existing file keeps its contents.
+You can also set `config`, `patterns`, and `query_timeout` under
+`extra.sparqld`. See the [MkDocs integration reference](https://sparqld.iolanta.tech/reference/integrations/mkdocs/).
 
 ## Macros and filters
 
@@ -59,12 +56,6 @@ If you set `extra.sparqld.directory`, the pluglet uses it to seed a new
   and `contribution`. Positions require a decision in `group`; relationship
   endpoints require labels. Cycles fail the build. Configure a Mermaid fence
   as described in the [MkDocs Material diagram guide](https://squidfunk.github.io/mkdocs-material/reference/diagrams/).
-- Read the local endpoint port from the `sparqld_port` variable.
-
-```markdown
-{{ stored_sparql('docs/queries/names.rq') | sparql_table }}
-```
-
 ## License
 
 Apache-2.0 OR MIT

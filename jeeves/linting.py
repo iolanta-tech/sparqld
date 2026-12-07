@@ -7,9 +7,9 @@ import sh
 import typer
 from typer._click.parser import _Option, _OptionParser, _ParsingState
 
+from jeeves import diff, python_filenames
 from jeeves.clippy import clippy_findings
 from jeeves.debtmap import lint_debtmap
-from jeeves.diff import modified_lines
 from jeeves.findings import text_findings
 from jeeves.formatting import (
     cargo_fmt,
@@ -20,7 +20,7 @@ from jeeves.formatting import (
 from jeeves.repository import PROJECT_ROOT, SH_CWD
 from jeeves.shell import command_output, in_parallel
 
-_DIFF_OPTION_VALUE = _OptionParser._get_value_from_state
+DIFF_OPTION_VALUE = _OptionParser._get_value_from_state
 
 # Reader-facing prose; keep in sync with the Vale job in `.github/workflows/ci.yml`.
 VALE_PATHS = (
@@ -33,7 +33,7 @@ VALE_PATHS = (
 )
 
 
-def _diff_option_value(
+def diff_option_value(
     parser: _OptionParser,
     option_name: str,
     option: _Option,
@@ -41,13 +41,13 @@ def _diff_option_value(
 ) -> str | Sequence[str]:
     """Allow `--diff` alone, and `--diff REF`."""
     if option.dest != 'diff':
-        return _DIFF_OPTION_VALUE(parser, option_name, option, state)
+        return DIFF_OPTION_VALUE(parser, option_name, option, state)
     if state.rargs and not state.rargs[0].startswith('-'):
         return state.rargs.pop(0)
     return 'HEAD'
 
 
-_OptionParser._get_value_from_state = _diff_option_value  # ty: ignore[invalid-assignment]
+_OptionParser._get_value_from_state = diff_option_value  # ty: ignore[invalid-assignment]
 
 
 def lint(
@@ -75,7 +75,11 @@ def lint_rust():
 
 
 def lint_python():
-    """Check Python formatting, Ruff, Flake8, and ty."""
+    """Check Python filenames, formatting, Ruff, Flake8, and ty."""
+    findings = python_filenames.findings()
+    if findings:
+        typer.echo('\n'.join(findings))
+        raise typer.Exit(code=1)
     ruff_format(check=True)
     sh.ruff.check(str(PROJECT_ROOT), _cwd=SH_CWD, _fg=True)
     sh.ty.check(_fg=True)
@@ -95,8 +99,10 @@ def lint_vale() -> None:
 
 def lint_diff(base: str) -> None:
     """Report lint findings on lines changed from `base`."""
-    modified = modified_lines(base)
-    findings = text_findings(check_output(), modified)
+    modified = diff.modified_lines(base)
+    paths = python_filenames.modified_paths(base, modified)
+    findings = python_filenames.findings(paths)
+    findings.extend(text_findings(check_output(), modified))
     findings.extend(clippy_findings(modified))
     if findings:
         typer.echo('\n'.join(findings))

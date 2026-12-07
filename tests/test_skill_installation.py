@@ -40,7 +40,7 @@ def knowledge_base(tmp_path: Path) -> Path:
     return directory
 
 
-def _run(command: list[str], directory: Path) -> subprocess.CompletedProcess[str]:
+def run(command: list[str], directory: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command,
         cwd=directory,
@@ -55,7 +55,7 @@ def test_installed_skill_discovers_yamlld(
     knowledge_base: Path,
 ) -> None:
     """Find YAML-LD files through the packaged configuration."""
-    discovery = _run(
+    discovery = run(
         [*installed_command, '--list-files', str(knowledge_base)], knowledge_base
     )
     expected = {str(path) for path in knowledge_base.iterdir()}
@@ -73,7 +73,7 @@ def test_installed_skill_quote_check(
     status: int,
 ) -> None:
     """Check quote style using only separately installed skill resources."""
-    checked = _run([*installed_command, str(knowledge_base / filename)], knowledge_base)
+    checked = run([*installed_command, str(knowledge_base / filename)], knowledge_base)
     assert checked.returncode == status, checked.stdout + checked.stderr
     if status:
         assert 'quoted-strings' in checked.stdout

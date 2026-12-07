@@ -65,7 +65,3 @@ plugins:
       modules: [mkdocs_macros_sparqld]
       on_error_fail: true
   - search
-
-extra:
-  sparqld:
-    binary: target/debug/sparqld

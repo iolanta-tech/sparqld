@@ -31,10 +31,29 @@ class Capture:
 
 def captures() -> tuple[Capture, ...]:
     """Return every example state that should be materialized with vitrify."""
-    return (*_static_captures(), *_recursive_captures(), *_reload_captures())
+    return (
+        *static_captures(),
+        *recursive_captures(),
+        *reload_captures(),
+        http_client_capture(),
+    )
 
 
-def _static_captures() -> tuple[Capture, ...]:
+def http_client_capture() -> Capture:
+    docs_directory = PROJECT_ROOT / 'docs'
+    queries = docs_directory / 'queries'
+    return Capture(
+        label='http-clients',
+        crate_parent=GOLDENS / 'http-clients/results',
+        queries=(
+            ('ask', queries / 'ask-data.rq'),
+            ('select', queries / 'alpha-centauri-name.rq'),
+        ),
+        prepare=UnchangedProject(docs_directory),
+    )
+
+
+def static_captures() -> tuple[Capture, ...]:
     default_context = EXAMPLES / 'default-context'
     self_registering = EXAMPLES / 'self-registering-context'
     failures = 'failures'
@@ -42,13 +61,13 @@ def _static_captures() -> tuple[Capture, ...]:
         Capture(
             label='default-context',
             crate_parent=GOLDENS / 'default-context/results',
-            queries=_named_queries(default_context, ('triples',)),
+            queries=named_queries(default_context, ('triples',)),
             prepare=UnchangedProject(default_context / 'project'),
         ),
         Capture(
             label='self-registering-context',
             crate_parent=GOLDENS / 'self-registering-context/results',
-            queries=_named_queries(
+            queries=named_queries(
                 self_registering,
                 ('alpha-centauri', failures, 'registration'),
             ),
@@ -57,11 +76,11 @@ def _static_captures() -> tuple[Capture, ...]:
     )
 
 
-def _recursive_captures() -> tuple[Capture, ...]:
+def recursive_captures() -> tuple[Capture, ...]:
     recursive = EXAMPLES / 'recursive-context'
     failures = 'failures'
     names = ('declaration', failures, 'alpha-centauri')
-    queries = _named_queries(recursive, names, dependencies=True)
+    queries = named_queries(recursive, names, dependencies=True)
     source = recursive / 'project'
     return (
         Capture(
@@ -79,10 +98,10 @@ def _recursive_captures() -> tuple[Capture, ...]:
     )
 
 
-def _reload_captures() -> tuple[Capture, ...]:
+def reload_captures() -> tuple[Capture, ...]:
     reload = EXAMPLES / 'context-reload'
     names = ('alpha-centauri', 'failures')
-    queries = _named_queries(reload, names)
+    queries = named_queries(reload, names)
     source = reload / 'project'
     return (
         Capture(
@@ -106,13 +125,13 @@ def _reload_captures() -> tuple[Capture, ...]:
         Capture(
             label='context-reload/ambiguous',
             crate_parent=GOLDENS / 'context-reload/results/ambiguous',
-            queries=_named_queries(reload, names, dependencies=True),
+            queries=named_queries(reload, names, dependencies=True),
             prepare=CopiedProject(source, register_ambiguous),
         ),
     )
 
 
-def _named_queries(
+def named_queries(
     scenario: Path,
     names: tuple[str, ...],
     *,

@@ -17,6 +17,12 @@ description: Embed sparqld queries in other tools at build or run time.
 
 <div class="grid cards" markdown>
 
+-   [:simple-python: **Python**](python.md)
+
+    ---
+
+    Query local RDF files from Python with the sparqld library.
+
 -   [:simple-materialformkdocs: **MkDocs**](mkdocs.md)
 
     ---

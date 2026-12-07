@@ -13,8 +13,6 @@ import pytest
 from ruamel.yaml import YAML
 
 from docs_macros import CLIENT_COMPATIBILITY_PATH
-from mkdocs_macros_sparqld import ensure_endpoint, stop_server
-from mkdocs_macros_sparqld.server import configure as configure_server
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / 'docs'
@@ -41,20 +39,6 @@ def _jena_rsparql():
     matches = sorted((ROOT / '.tools').glob('apache-jena-*/bin/rsparql'))
     fallback = matches[0] if matches else None
     return _executable('rsparql', fallback)
-
-
-@pytest.fixture(scope='session')
-def endpoint():
-    """Start sparqld over the documentation directory."""
-    configure_server(
-        project_dir=ROOT,
-        directory=DOCS.resolve(),
-        binary='sparqld',
-    )
-    try:
-        yield ensure_endpoint()
-    finally:
-        stop_server()
 
 
 @pytest.fixture(scope='session')
@@ -139,7 +123,7 @@ def _arguments(
     return rendered
 
 
-def _run(
+def run(
     executable: str,
     arguments: Sequence[str],
     expected: str,
@@ -179,7 +163,7 @@ def test_sq(
     expected: str,
 ) -> None:
     """sq prints the expected response."""
-    _run(sq, _arguments(arguments, endpoint, queries), expected, None)
+    run(sq, _arguments(arguments, endpoint, queries), expected, None)
     compatibility.append(('sq', check, expected))
 
 
@@ -210,7 +194,7 @@ def test_rsparql(
     expected: str,
 ) -> None:
     """rsparql prints the expected response."""
-    _run(rsparql, _arguments(arguments, endpoint, queries), expected, None)
+    run(rsparql, _arguments(arguments, endpoint, queries), expected, None)
     compatibility.append(('rsparql', check, expected))
 
 
@@ -237,7 +221,7 @@ def test_comunica(
     expected: str,
 ) -> None:
     """Comunica prints the expected response."""
-    _run(comunica, _arguments(arguments, endpoint, queries), expected, None)
+    run(comunica, _arguments(arguments, endpoint, queries), expected, None)
     compatibility.append(('comunica-sparql', check, expected))
 
 
@@ -264,7 +248,7 @@ def test_sparqlquery(
     expected: str,
 ) -> None:
     """sparqlquery prints the expected response."""
-    _run(sparqlquery, _arguments(arguments, endpoint, queries), expected, None)
+    run(sparqlquery, _arguments(arguments, endpoint, queries), expected, None)
     compatibility.append(('sparqlquery', check, expected))
 
 
@@ -297,7 +281,7 @@ def test_curl(
     expected: str,
 ) -> None:
     """curl prints the expected response."""
-    _run(curl, _arguments(arguments, endpoint, queries), expected, None)
+    run(curl, _arguments(arguments, endpoint, queries), expected, None)
     compatibility.append(('curl', check, expected))
 
 
@@ -319,7 +303,7 @@ def test_sq_configuration(
     expected: str,
 ) -> None:
     """sq uses its configuration file for the endpoint."""
-    _run(sq, _arguments(arguments, '', queries), expected, sq_directory)
+    run(sq, _arguments(arguments, '', queries), expected, sq_directory)
     compatibility.append(('sq configuration', check, expected))
 
 

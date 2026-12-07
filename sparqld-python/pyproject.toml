@@ -1,0 +1,18 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "sparqld"
+version = "0.1.0"
+description = "Query RDF source files with the embedded sparqld engine"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["pyoxigraph>=0.5,<0.6"]
+license = "Apache-2.0 OR MIT"
+license-files = ["LICENSE-APACHE.txt", "LICENSE-MIT.txt"]
+
+[tool.maturin]
+python-source = "python"
+module-name = "sparqld.native"
+features = ["pyo3/extension-module"]

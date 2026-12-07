@@ -1,16 +1,124 @@
-//! Shared query execution policy for the HTTP and MCP interfaces.
+//! Shared query preparation and execution policy.
 //!
 //! A [`QueryPolicy`] turns the optional `--query-timeout` setting into a
 //! per-query [`QueryExecution`] that carries an Oxigraph cancellation token and
 //! an absolute deadline. A single background thread cancels tokens whose
-//! deadline has passed, so both interfaces share one timeout implementation.
+//! deadline has passed, so every interface shares one timeout implementation.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use oxigraph::sparql::CancellationToken;
+use oxigraph::sparql::{
+    CancellationToken, PreparedSparqlQuery, QueryEvaluationError, SparqlEvaluator,
+};
+#[cfg(test)]
+use oxigraph::{sparql::QueryResults, store::Store};
+use spargebra::{Query, SparqlParser};
+
+#[derive(Debug)]
+/// Query failures classified for transport-specific responses.
+pub enum QueryError {
+    /// Invalid query syntax or parameters supplied by the client.
+    BadRequest(String),
+    /// A query evaluation or serialization failure.
+    Internal(String),
+    /// The query exceeded its configured elapsed-time budget.
+    Timeout(Duration),
+    /// The query was cancelled before completing.
+    Cancelled,
+}
+
+impl std::fmt::Display for QueryError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BadRequest(message) | Self::Internal(message) => formatter.write_str(message),
+            Self::Timeout(timeout) => formatter.write_str(&timeout_message(*timeout)),
+            Self::Cancelled => formatter.write_str("Query cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for QueryError {}
+
+impl From<crate::query::Interruption> for QueryError {
+    fn from(interruption: crate::query::Interruption) -> Self {
+        match interruption {
+            crate::query::Interruption::TimedOut(timeout) => Self::Timeout(timeout),
+            crate::query::Interruption::Cancelled => Self::Cancelled,
+        }
+    }
+}
+
+/// Format a timeout duration as a client-visible diagnostic.
+pub(crate) fn timeout_message(timeout: Duration) -> String {
+    format!("Query exceeded the {} s timeout", timeout.as_secs_f64())
+}
+
+/// Parse and evaluate SPARQL with the union of named graphs as the default graph.
+#[cfg(test)]
+pub(crate) fn evaluate_sparql<'a>(
+    dataset: &'a Store,
+    query: &str,
+    execution: &QueryExecution,
+) -> Result<QueryResults<'a>, QueryError> {
+    let (mut prepared, _) = prepare_sparql(query, execution, &[])?;
+    prepared.dataset_mut().set_default_graph_as_union();
+    prepared
+        .on_store(dataset)
+        .execute()
+        .map_err(|error| classify_engine_error(execution, error))
+}
+
+/// Maps an engine error to a timeout or cancellation when the query was
+/// interrupted, and otherwise reports an internal failure.
+pub(crate) fn classify_engine_error(
+    execution: &QueryExecution,
+    error: QueryEvaluationError,
+) -> QueryError {
+    if matches!(error, QueryEvaluationError::Cancelled) {
+        return execution
+            .check()
+            .map_or(QueryError::Cancelled, QueryError::from);
+    }
+    QueryError::Internal(error.to_string())
+}
+
+/// Reports whether the deadline has passed or the query was cancelled.
+pub(crate) fn check_execution(execution: &QueryExecution) -> Result<(), QueryError> {
+    match execution.check() {
+        Some(interruption) => Err(interruption.into()),
+        None => Ok(()),
+    }
+}
+
+/// Parse SPARQL with the shared prefixes and cancellation token.
+pub(crate) fn prepare_sparql(
+    query: &str,
+    execution: &QueryExecution,
+    namespaces: &[(String, String)],
+) -> Result<(PreparedSparqlQuery, bool), QueryError> {
+    let mut parser = SparqlParser::new();
+    for (prefix, iri) in crate::loader::default_context_prefixes() {
+        parser = parser
+            .with_prefix(prefix, iri)
+            .expect("embedded default context prefixes are valid");
+    }
+    for (prefix, iri) in namespaces {
+        parser = parser
+            .with_prefix(prefix, iri.as_str())
+            .map_err(|error| QueryError::BadRequest(error.to_string()))?;
+    }
+    let query = parser
+        .parse_query(query)
+        .map_err(|error| QueryError::BadRequest(error.to_string()))?;
+    let describe = matches!(query, Query::Describe { .. });
+    let prepared = SparqlEvaluator::new()
+        .with_cancellation_token(execution.token())
+        .for_query(query);
+    Ok((prepared, describe))
+}
 
 /// Parses the `--query-timeout` value as a positive whole number of seconds.
 ///
@@ -59,7 +167,11 @@ impl QueryPolicy {
 
     /// Starts tracking one query, returning its execution handle.
     pub(crate) fn begin(&self) -> QueryExecution {
-        let token = CancellationToken::new();
+        self.begin_with_token(CancellationToken::new())
+    }
+
+    /// Start a query whose cancellation token is also owned by the request handler.
+    pub(crate) fn begin_with_token(&self, token: CancellationToken) -> QueryExecution {
         let budget = self.timeout.and_then(|timeout| {
             Instant::now()
                 .checked_add(timeout)
@@ -136,8 +248,23 @@ impl QueryExecution {
 /// A lazily started registry that cancels query tokens at their deadlines.
 #[derive(Clone)]
 struct QueryDeadlines {
+    /// Owner that stops the timer when policies and registrations are dropped.
+    owner: Arc<TimerOwner>,
+}
+
+/// Stop the timer after the final owner or active query releases it.
+struct TimerOwner {
     /// Registry state and wakeup signal shared with the timer thread.
     shared: Arc<Shared>,
+}
+
+impl Drop for TimerOwner {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.shared.state.lock() {
+            state.shutdown = true;
+            self.shared.signal.notify_all();
+        }
+    }
 }
 
 /// Synchronization shared by deadline registration and the timer worker.
@@ -156,19 +283,24 @@ struct State {
     next_id: u64,
     /// Whether the timer worker has been started.
     thread_started: bool,
+    /// Whether all policies and registrations have been dropped.
+    shutdown: bool,
 }
 
 impl QueryDeadlines {
     /// Create an empty registry whose timer starts on the first registration.
     fn new() -> Self {
         Self {
-            shared: Arc::new(Shared {
-                state: Mutex::new(State {
-                    entries: BTreeMap::new(),
-                    next_id: 0,
-                    thread_started: false,
+            owner: Arc::new(TimerOwner {
+                shared: Arc::new(Shared {
+                    state: Mutex::new(State {
+                        entries: BTreeMap::new(),
+                        next_id: 0,
+                        thread_started: false,
+                        shutdown: false,
+                    }),
+                    signal: Condvar::new(),
                 }),
-                signal: Condvar::new(),
             }),
         }
     }
@@ -176,32 +308,30 @@ impl QueryDeadlines {
     /// Registers a token to cancel at `deadline`, starting the timer thread on
     /// first use. The returned [`Registration`] removes the entry when dropped.
     fn register(&self, deadline: Instant, token: CancellationToken) -> Registration {
-        let mut state = self
-            .shared
-            .state
-            .lock()
-            .expect("query deadline lock poisoned");
+        let shared = &self.owner.shared;
+        let mut state = shared.state.lock().expect("query deadline lock poisoned");
         let id = state.next_id;
         state.next_id += 1;
         state.entries.insert((deadline, id), token);
         if !state.thread_started {
             state.thread_started = true;
-            let shared = Arc::clone(&self.shared);
+            let shared = Arc::clone(shared);
             thread::Builder::new()
                 .name("sparqld-query-deadlines".into())
                 .spawn(move || run_timer(&shared))
                 .expect("spawning the query deadline thread");
         }
-        self.shared.signal.notify_all();
+        shared.signal.notify_all();
         Registration {
-            shared: Arc::clone(&self.shared),
+            owner: Arc::clone(&self.owner),
             key: (deadline, id),
         }
     }
 
     #[cfg(test)]
     fn pending(&self) -> usize {
-        self.shared
+        self.owner
+            .shared
             .state
             .lock()
             .expect("query deadline lock poisoned")
@@ -213,7 +343,7 @@ impl QueryDeadlines {
 /// Wait for the nearest deadline and cancel all tokens whose deadlines have passed.
 fn run_timer(shared: &Arc<Shared>) {
     let mut state = shared.state.lock().expect("query deadline lock poisoned");
-    loop {
+    while !state.shutdown {
         match state.entries.keys().next().copied() {
             None => {
                 state = shared
@@ -248,15 +378,15 @@ fn run_timer(shared: &Arc<Shared>) {
 
 /// Removes one query's deadline entry when the query stops.
 struct Registration {
-    /// Registry from which the entry is removed when this guard is dropped.
-    shared: Arc<Shared>,
+    /// Keeps the registry alive until this guard is dropped.
+    owner: Arc<TimerOwner>,
     /// Deadline and unique ID identifying this query's registry entry.
     key: (Instant, u64),
 }
 
 impl Drop for Registration {
     fn drop(&mut self) {
-        if let Ok(mut state) = self.shared.state.lock() {
+        if let Ok(mut state) = self.owner.shared.state.lock() {
             state.entries.remove(&self.key);
         }
     }
@@ -283,6 +413,18 @@ mod tests {
     #[test]
     fn rejects_an_overflowing_timeout() {
         assert!(parse_query_timeout(&u64::MAX.to_string()).is_err());
+    }
+
+    #[test]
+    fn timeout_message_keeps_fractional_seconds() {
+        assert_eq!(
+            timeout_message(Duration::from_millis(250)),
+            "Query exceeded the 0.25 s timeout"
+        );
+        assert_eq!(
+            timeout_message(Duration::from_secs(1)),
+            "Query exceeded the 1 s timeout"
+        );
     }
 
     #[test]

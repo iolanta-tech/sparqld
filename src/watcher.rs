@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, RwLock, RwLockReadGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -15,7 +16,7 @@ use crate::patterns::SourcePatterns;
 use crate::{DatasetStats, SparqldResult, load_dataset, loader};
 
 /// Quiet interval used to combine filesystem events into one reload batch.
-const RELOAD_DEBOUNCE: Duration = Duration::from_millis(500);
+pub(crate) const RELOAD_DEBOUNCE: Duration = Duration::from_millis(500);
 
 /// Input delivered to the filesystem worker's control channel.
 enum Message {
@@ -108,6 +109,16 @@ pub(crate) struct DirectoryWatcher {
     control: Sender<Message>,
     /// Worker joined when the directory watcher is dropped.
     worker: Option<JoinHandle<()>>,
+    /// Reload admission and current diagnostics shared with readers.
+    status: Arc<RwLock<WatchStatus>>,
+}
+
+/// State visible to readers after a completed reload.
+pub(crate) struct WatchStatus {
+    /// Terminal filesystem watcher error, if any.
+    pub(crate) failure: Option<String>,
+    /// Latest per-source load errors.
+    pub(crate) load_errors: BTreeMap<PathBuf, String>,
 }
 
 impl DirectoryWatcher {
@@ -134,7 +145,11 @@ impl DirectoryWatcher {
         let load = load_dataset(&directory, &dataset, &source_patterns)?;
         let stats = load.stats();
         let loaded_sources = load.loaded_sources;
-        let load_errors = load.load_errors;
+        let status = Arc::new(RwLock::new(WatchStatus {
+            failure: None,
+            load_errors: load.load_errors,
+        }));
+        let worker_status = Arc::clone(&status);
         let worker = thread::Builder::new()
             .name("sparqld-watcher".into())
             .spawn(move || {
@@ -144,7 +159,7 @@ impl DirectoryWatcher {
                     dataset,
                     source_patterns,
                     loaded_sources,
-                    load_errors,
+                    worker_status,
                 )
             })?;
 
@@ -153,9 +168,15 @@ impl DirectoryWatcher {
                 watcher: Some(watcher),
                 control,
                 worker: Some(worker),
+                status,
             },
             stats,
         ))
+    }
+
+    /// Admit a new read when no source reload is in progress.
+    pub(crate) fn read_status(&self) -> RwLockReadGuard<'_, WatchStatus> {
+        self.status.read().expect("source watcher lock poisoned")
     }
 }
 
@@ -176,7 +197,7 @@ fn watch(
     dataset: Store,
     source_patterns: SourcePatterns,
     mut loaded_sources: BTreeSet<PathBuf>,
-    mut load_errors: BTreeMap<PathBuf, String>,
+    status: Arc<RwLock<WatchStatus>>,
 ) {
     let mut reload_at: Option<Instant> = None;
     let mut changed_paths = BTreeMap::new();
@@ -186,12 +207,13 @@ fn watch(
             match events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                 Ok(message) => message,
                 Err(RecvTimeoutError::Timeout) => {
+                    let mut status = status.write().expect("source watcher lock poisoned");
                     reload(
                         &directory,
                         &changed_paths,
                         &dataset,
                         &mut loaded_sources,
-                        &mut load_errors,
+                        &mut status,
                         &source_patterns,
                     );
                     changed_paths.clear();
@@ -209,6 +231,17 @@ fn watch(
 
         match message {
             Message::Event(Ok(event)) => {
+                if event.need_rescan() {
+                    mark_watch_failure(&status, "Filesystem watcher missed source changes".into());
+                    return;
+                }
+                if event.paths.contains(&directory) && !directory.is_dir() {
+                    mark_watch_failure(
+                        &status,
+                        format!("Watched directory disappeared: {}", directory.display()),
+                    );
+                    return;
+                }
                 let Some(change) = file_change(&event) else {
                     continue;
                 };
@@ -231,10 +264,21 @@ fn watch(
                 }
                 reload_at = Some(Instant::now() + RELOAD_DEBOUNCE);
             }
-            Message::Event(Err(error)) => log::error!("Filesystem watch error: {error}"),
+            Message::Event(Err(error)) => {
+                mark_watch_failure(&status, format!("Filesystem watch error: {error}"));
+            }
             Message::Stop => return,
         }
     }
+}
+
+/// Record a terminal watch failure for new reads and log the cause.
+fn mark_watch_failure(status: &RwLock<WatchStatus>, message: String) {
+    log::error!("{message}");
+    status
+        .write()
+        .expect("source watcher lock poisoned")
+        .failure = Some(message);
 }
 
 /// Format a set of changed paths relative to the served directory.
@@ -311,7 +355,7 @@ fn reload(
     changed_paths: &BTreeMap<PathBuf, PathChange>,
     dataset: &Store,
     loaded_sources: &mut BTreeSet<PathBuf>,
-    load_errors: &mut BTreeMap<PathBuf, String>,
+    status: &mut WatchStatus,
     source_patterns: &SourcePatterns,
 ) {
     let path_set = changed_paths.keys().cloned().collect::<BTreeSet<_>>();
@@ -320,7 +364,7 @@ fn reload(
         directory,
         &path_set,
         loaded_sources,
-        load_errors,
+        &status.load_errors,
         dataset,
         source_patterns,
     ) {
@@ -329,11 +373,13 @@ fn reload(
                 log::info!("{message}");
             }
             *loaded_sources = report.loaded_sources;
-            *load_errors = report.load_errors;
+            status.load_errors = report.load_errors;
         }
-        Err(error) => log::error!(
-            "Could not reload {paths}: {error}; continuing to serve the previous dataset"
-        ),
+        Err(error) => {
+            let message = format!("Could not reload {paths}: {error}");
+            log::error!("{message}; continuing to serve the previous dataset");
+            status.failure = Some(message);
+        }
     }
 }
 
@@ -493,6 +539,25 @@ mod tests {
         fs::remove_file(source).unwrap();
         wait_until(|| !contains_object(&dataset, "urn:second"));
         drop(watcher);
+    }
+
+    #[test]
+    fn reports_a_watcher_backend_failure_to_new_readers() {
+        let directory = tempdir().unwrap();
+        let (watcher, _) =
+            DirectoryWatcher::start(directory.path().to_owned(), Store::new().unwrap()).unwrap();
+        watcher
+            .control
+            .send(Message::Event(Err(notify::Error::generic(
+                "backend failed",
+            ))))
+            .unwrap();
+
+        wait_until(|| watcher.read_status().failure.is_some());
+        assert_eq!(
+            watcher.read_status().failure.as_deref(),
+            Some("Filesystem watch error: backend failed")
+        );
     }
 
     #[test]

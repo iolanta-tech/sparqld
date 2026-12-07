@@ -5,13 +5,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::SparqldOptions;
 use serde::Deserialize;
-use sparqld::SparqldOptions;
 
 /// Optional startup settings for the HTTP and MCP interfaces.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
-pub(crate) struct Config {
+pub struct Config {
     /// Directory to serve.
     directory: Option<PathBuf>,
     /// Ordered source globs.
@@ -28,20 +28,20 @@ pub(crate) struct Config {
 /// Optional HTTP settings.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub(crate) struct HttpConfig {
+pub struct HttpConfig {
     /// Address on which to serve.
-    pub(crate) host: Option<String>,
+    pub host: Option<String>,
     /// Port on which to serve.
-    pub(crate) port: Option<u16>,
+    pub port: Option<u16>,
     /// Whether to watch the served directory.
-    pub(crate) watch: Option<bool>,
+    pub watch: Option<bool>,
 }
 
 impl Config {
     /// Load the explicit file or discover sparqld.toml in the working directory.
-    pub(crate) fn load(working_directory: &Path, explicit_path: Option<&Path>) -> io::Result<Self> {
+    pub fn load(working_directory: &Path, explicit_path: Option<&Path>) -> io::Result<Self> {
         let path = working_directory.join(explicit_path.unwrap_or(Path::new("sparqld.toml")));
-        let contents = match fs::read_to_string(&path) {
+        let contents = match read_configuration(&path) {
             Ok(contents) => contents,
             Err(error) if explicit_path.is_none() && error.kind() == io::ErrorKind::NotFound => {
                 return Ok(Self::default());
@@ -80,11 +80,22 @@ impl Config {
     }
 
     /// Resolve shared settings for either interface and return its sibling HTTP settings.
-    pub(crate) fn sources(
+    pub fn sources(
         self,
         directory: Option<PathBuf>,
         patterns: Vec<String>,
         query_timeout: Option<Duration>,
+    ) -> io::Result<(SparqldOptions, HttpConfig)> {
+        self.resolve_sources(directory, patterns, query_timeout, None)
+    }
+
+    /// Resolve source settings with an optional application-specific directory default.
+    pub(crate) fn resolve_sources(
+        self,
+        directory: Option<PathBuf>,
+        patterns: Vec<String>,
+        query_timeout: Option<Duration>,
+        default_directory: Option<PathBuf>,
     ) -> io::Result<(SparqldOptions, HttpConfig)> {
         let invalid_setting = |field: &str, error: String| {
             let location = self
@@ -98,20 +109,23 @@ impl Config {
         };
         // Validate file settings before applying CLI overrides.
         for pattern in &self.patterns {
-            sparqld::patterns::validate_pattern(pattern)
+            crate::patterns::validate_pattern(pattern)
                 .map_err(|error| invalid_setting("patterns", error))?;
         }
         let configured_timeout = self
             .query_timeout
-            .map(|seconds| sparqld::parse_query_timeout(&seconds.to_string()))
+            .map(|seconds| crate::parse_query_timeout(&seconds.to_string()))
             .transpose()
             .map_err(|error| invalid_setting("query-timeout", error))?;
-        let directory = directory.or(self.directory).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "use --directory or set directory in the configuration file",
-            )
-        })?;
+        let directory = directory
+            .or(self.directory)
+            .or(default_directory)
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "use --directory or set directory in the configuration file",
+                )
+            })?;
         Ok((
             SparqldOptions {
                 directory,
@@ -127,9 +141,34 @@ impl Config {
     }
 }
 
+/// Reject non-regular files before opening the configuration.
+fn read_configuration(path: &Path) -> io::Result<String> {
+    if !fs::metadata(path)?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "configuration must be a regular file",
+        ));
+    }
+    fs::read_to_string(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_non_regular_configuration() {
+        let error = Config::load(Path::new("."), Some(Path::new("/dev/null")))
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(
+            error
+                .to_string()
+                .contains("configuration must be a regular file")
+        );
+    }
 
     #[test]
     fn uses_file_source_settings_without_cli_overrides() {

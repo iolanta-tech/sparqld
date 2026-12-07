@@ -13,6 +13,14 @@ description: Run a SELECT query against sparqld with Python and SPARQLWrapper.
 
 # :simple-python: SPARQLWrapper [:material-open-in-new:](https://sparqlwrapper.readthedocs.io/en/latest/main.html)
 
-{{ source('docs/reference/libraries/sparqlwrapper.py', title='Example') }}
+Save this query as `query.rq`:
 
-{{ shell('python docs/reference/libraries/sparqlwrapper.py', env={'PORT': sparqld_port}) }}
+{{ source('docs/queries/alpha-centauri-name.rq', title='query.rq') }}
+
+Install `SPARQLWrapper` and save this script as `sparqlwrapper.py` in the same directory:
+
+{{ source('docs/reference/libraries/sparqlwrapper.py', title='sparqlwrapper.py') }}
+
+Set `PORT` to your server's port, then run the script from that directory:
+
+{{ http_example('sparqlwrapper') }}

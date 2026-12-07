@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 import registering
-from serving import PROJECT_DIR, SERVER_LOG_NAME, _serve
+from serving import PROJECT_DIR, SERVER_LOG_NAME, serve
 
 
 def test_relative_context_uses_requested_uri(
@@ -22,17 +22,17 @@ def test_relative_context_uses_requested_uri(
     terms = body.context()[-1]
     body.context()[-1] = {'@import': 'terms.yamlld'}
     body.save()
-    registering._dump(project / 'contexts/terms.yamlld', {'@context': terms})
+    registering.dump(project / 'contexts/terms.yamlld', {'@context': terms})
     log = tmp_path / SERVER_LOG_NAME
-    with _serve(project, sparqld_binary, log) as server:
-        registering._wait_state(server, [], [registering.STAR_FILE])
-        registering._install(
+    with serve(project, sparqld_binary, log) as server:
+        registering.wait_state(server, [], [registering.STAR_FILE])
+        registering.install(
             project,
             'terms-registration.yamlld',
             'contexts/terms.yamlld',
             layout=registering.COMBINED,
         )
-        registering._wait_state(server, [registering.STAR], [])
+        registering.wait_state(server, [registering.STAR], [])
 
 
 def test_aliases_inside_term_definitions_fail(
@@ -48,8 +48,8 @@ def test_aliases_inside_term_definitions_fail(
     definition = body.context()[-1]['name']
     body.context()[-1]['name'] = {'$id': definition}
     body.save()
-    with _serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
-        registering._wait_state(
+    with serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
+        registering.wait_state(
             server, [], [registering.STAR_FILE, registering.BODY], False
         )
 
@@ -67,22 +67,22 @@ def test_http_context_stays_offline(
         listener.bind(('127.0.0.1', 0))
         listener.listen()
         port = listener.getsockname()[1]
-        registering._install(
+        registering.install(
             project,
             'offline-alpha-centauri.yamlld',
             registering.STAR_FILE,
             port=str(port),
         )
         if registered:
-            registering._install(
+            registering.install(
                 project,
                 'offline-context.yamlld',
                 'context.yamlld',
                 port=str(port),
             )
         log = tmp_path / SERVER_LOG_NAME
-        with _serve(project, sparqld_binary, log) as server:
-            registering._wait_state(
+        with serve(project, sparqld_binary, log) as server:
+            registering.wait_state(
                 server,
                 [registering.STAR] if registered else [],
                 [] if registered else [registering.STAR_FILE],
@@ -110,8 +110,8 @@ def test_explicit_base_keeps_saved_context(
             [*([node] if node else []), {'@base': 'https://example.org/'}]
         )
     document.save()
-    with _serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
-        registering._wait_state(server, [registering.STAR], [])
+    with serve(project, sparqld_binary, tmp_path / SERVER_LOG_NAME) as server:
+        registering.wait_state(server, [registering.STAR], [])
 
 
 def test_registration_must_be_selected(
@@ -123,14 +123,14 @@ def test_registration_must_be_selected(
         registering.SCENARIO / registering.COMBINED, tmp_path / PROJECT_DIR
     )
     log = tmp_path / SERVER_LOG_NAME
-    with _serve(
+    with serve(
         project,
         sparqld_binary,
         log,
         arguments=('--pattern', f'!{registering.BODY}'),
     ) as server:
-        registering._wait_state(server, [], [registering.STAR_FILE], False)
+        registering.wait_state(server, [], [registering.STAR_FILE], False)
         document = registering.YamlDocument(project / registering.STAR_FILE)
         document.set_context(registering.BODY)
         document.save()
-        registering._wait_state(server, [registering.STAR], [], False)
+        registering.wait_state(server, [registering.STAR], [], False)
