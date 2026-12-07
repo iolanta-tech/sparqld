@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from mkdocs.commands.build import build
 from mkdocs.config import load_config
+from pydantic import ValidationError
 from ruamel.yaml import YAML
 
 from docs_macros import registration
@@ -13,18 +14,18 @@ from mkdocs_macros_sparqld import configuration
 from mkdocs_macros_sparqld.macros import SparqldMacros
 from mkdocs_macros_sparqld.table import SelectBindings
 
-_ENCODING = 'utf-8'
-_CONFIG_VALUE = 'configured'
-_CUSTOM_SETTINGS = 'directory = "data"\npatterns = ["excluded.ttl"]\n'
-_VALUE_QUERY = 'SELECT ?value WHERE { <urn:subject> <urn:predicate> ?value }'
+ENCODING = 'utf-8'
+CONFIG_VALUE = 'configured'
+CUSTOM_SETTINGS = 'directory = "data"\npatterns = ["excluded.ttl"]\n'
+VALUE_QUERY = 'SELECT ?value WHERE { <urn:subject> <urn:predicate> ?value }'
 
 
 def test_mkdocs_applies_overrides_per_build(tmp_path: Path) -> None:
     """Use plugin settings for one environment and the file for another."""
     settings = tmp_path / 'custom.toml'
-    settings.write_text(_CUSTOM_SETTINGS, encoding=_ENCODING)
-    _write_sources(tmp_path / 'data', _CONFIG_VALUE)
-    _write_sources(tmp_path / 'override', 'from MkDocs')
+    settings.write_text(CUSTOM_SETTINGS, encoding=ENCODING)
+    write_sources(tmp_path / 'data', CONFIG_VALUE)
+    write_sources(tmp_path / 'override', 'from MkDocs')
     override_env = SimpleNamespace(
         project_dir=tmp_path,
         conf={
@@ -45,15 +46,15 @@ def test_mkdocs_applies_overrides_per_build(tmp_path: Path) -> None:
     )
     file_macros = SparqldMacros(file_env)
 
-    assert _macro_bindings(override) == ['from MkDocs']
-    assert _macro_bindings(file_macros) == ['excluded']
-    assert override_env.sparqld is override._sparqld
+    assert macro_bindings(override) == ['from MkDocs']
+    assert macro_bindings(file_macros) == ['excluded']
+    assert override_env.sparqld is override.sparqld
     assert override_env.sparqld is not file_env.sparqld
-    assert settings.read_text(encoding=_ENCODING) == _CUSTOM_SETTINGS
+    assert settings.read_text(encoding=ENCODING) == CUSTOM_SETTINGS
 
 
-def _macro_bindings(macros: SparqldMacros) -> list[str]:
-    bindings = macros.sparql(_VALUE_QUERY)
+def macro_bindings(macros: SparqldMacros) -> list[str]:
+    bindings = macros.sparql(VALUE_QUERY)
     assert isinstance(bindings, SelectBindings)
     return [row['value'] for row in bindings.rows]
 
@@ -76,27 +77,27 @@ def test_mkdocs_rebuild_reads_changed_data(tmp_path: Path) -> None:
         settings,
     )
     docs = tmp_path / 'docs'
-    _write_sources(docs, 'First value')
+    write_sources(docs, 'First value')
     (docs / 'index.md').write_text(
-        f'{{{{ sparql("{_VALUE_QUERY}") | sparql_table }}}}',
-        encoding=_ENCODING,
+        f'{{{{ sparql("{VALUE_QUERY}") | sparql_table }}}}',
+        encoding=ENCODING,
     )
     config = load_config(config_file=str(settings))
     output = tmp_path / 'site' / 'index.html'
 
     build(config)
-    assert 'First value' in output.read_text(encoding=_ENCODING)
+    assert 'First value' in output.read_text(encoding=ENCODING)
 
-    _write_sources(docs, 'Second value')
+    write_sources(docs, 'Second value')
     build(config)
-    rendered = output.read_text(encoding=_ENCODING)
+    rendered = output.read_text(encoding=ENCODING)
     assert 'Second value' in rendered
     assert 'First value' not in rendered
 
 
-def test_decision_log_uses_its_build_dataset(tmp_path: Path) -> None:
-    first = _decision_env(tmp_path / 'first', 'First decision')
-    second = _decision_env(tmp_path / 'second', 'Second decision')
+def test_decision_log_uses_its_build_sparqld(tmp_path: Path) -> None:
+    first = decision_environment(tmp_path / 'first', 'First decision')
+    second = decision_environment(tmp_path / 'second', 'Second decision')
 
     first_log = first.decision_log()
     assert '[First decision]' in first_log
@@ -105,7 +106,7 @@ def test_decision_log_uses_its_build_dataset(tmp_path: Path) -> None:
     assert '[Second decision]' in second.decision_log()
 
 
-def _decision_env(project: Path, title: str) -> SimpleNamespace:
+def decision_environment(project: Path, title: str) -> SimpleNamespace:
     source = project / 'docs'
     source.mkdir(parents=True)
     (source / 'decision.ttl').write_text(
@@ -116,7 +117,7 @@ def _decision_env(project: Path, title: str) -> SimpleNamespace:
   schema:dateCreated "2026-01-01" ;
   schema:author "Author" .
 """,
-        encoding=_ENCODING,
+        encoding=ENCODING,
     )
     env = SimpleNamespace(project_dir=project, conf={})
     env.macro = lambda function, name=None: setattr(
@@ -130,36 +131,37 @@ def _decision_env(project: Path, title: str) -> SimpleNamespace:
 
 
 @pytest.mark.parametrize(
-    ('key', 'setting', 'error'),
+    ('key', 'setting'),
     [
-        ('directory', '', ValueError),
-        ('directory', 17, ValueError),
-        ('config', '', ValueError),
-        ('patterns', '*.ttl', TypeError),
-        ('patterns', [True], TypeError),
+        ('directory', ''),
+        ('directory', 17),
+        ('config', ''),
+        ('patterns', '*.ttl'),
+        ('patterns', [True]),
     ],
 )
 def test_mkdocs_rejects_invalid_options(
     tmp_path: Path,
     key: str,
     setting: object,
-    error: type[Exception],
 ) -> None:
     env = SimpleNamespace(
         project_dir=tmp_path,
         conf={'extra': {'sparqld': {key: setting}}},
     )
-    with pytest.raises(error, match=rf'extra\.sparqld\.{key}'):
+    with pytest.raises(ValidationError, match=r'extra\.sparqld') as error:
         configuration.configure(env)
+    details = error.value.errors()  # noqa: WPS441
+    assert {detail['loc'][0] for detail in details} == {key}
 
 
-def _write_sources(directory: Path, literal: str) -> None:
+def write_sources(directory: Path, literal: str) -> None:
     directory.mkdir(exist_ok=True)
     (directory / 'included.ttl').write_text(
         f'<urn:subject> <urn:predicate> "{literal}" .',
-        encoding=_ENCODING,
+        encoding=ENCODING,
     )
     (directory / 'excluded.ttl').write_text(
         '<urn:subject> <urn:predicate> "excluded" .',
-        encoding=_ENCODING,
+        encoding=ENCODING,
     )
