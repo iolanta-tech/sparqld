@@ -16,5 +16,5 @@ def directory(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def dataset(directory: Path) -> Sparqld:
+def sparqld(directory: Path) -> Sparqld:
     return Sparqld(directory, watch=False)
