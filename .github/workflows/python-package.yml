@@ -54,11 +54,23 @@ jobs:
         working-directory: sparqld-python
       - name: Build wheel from source distribution
         run: python -m pip wheel --no-deps --no-build-isolation --wheel-dir "$RUNNER_TEMP/wheels" sparqld-python/dist/*.tar.gz
-      - name: Install and import rebuilt wheel
+      - name: Smoke test installed wheel
         run: |
           python -m pip install "$RUNNER_TEMP"/wheels/*.whl
           cd "$RUNNER_TEMP"
-          python -c 'from sparqld import SparqldStore, open_dataset'
+          python - <<'PY'
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+
+          from sparqld import Sparqld
+
+          with TemporaryDirectory() as directory:
+              Path(directory, "data.ttl").write_text(
+                  "<urn:subject> <urn:value> 42 .\n", encoding="utf-8"
+              )
+              dataset = Sparqld(directory, watch=False)
+              assert bool(dataset.query("ASK { <urn:subject> <urn:value> 42 }"))
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: source-distribution
