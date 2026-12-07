@@ -64,7 +64,7 @@ def serve(
         try:
             yield Server(endpoint, process)
         finally:
-            _stop(process)
+            stop(process)
 
 
 def wait_until_ready(
@@ -91,7 +91,7 @@ def wait_until_ready(
     raise RuntimeError(f'Timed out waiting for sparqld: {last_failure}\n{detail}')
 
 
-def _stop(process: sh.RunningCommand) -> None:
+def stop(process: sh.RunningCommand) -> None:
     if not process.is_alive():
         return
     with suppress(ProcessLookupError):
