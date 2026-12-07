@@ -10,6 +10,7 @@ dependencies = [
   "mkdocs-macros-plugin>=1.5.0",
   "networkx>=3.4,<4",
   "pydantic>=2,<3",
+  "pyoxigraph>=0.5,<0.6",
   "sparqld>=0.1,<0.2",
 ]
 
@@ -60,6 +61,7 @@ python = ">=3.13,<4.0"
 mkdocs-macros-plugin = ">=1.5.0"
 pydantic = ">=2,<3"
 networkx = ">=3.4,<4"
+pyoxigraph = ">=0.5,<0.6"
 sparqld = { path = "sparqld-python", develop = true }
 
 [tool.uv.sources]
