@@ -1,16 +1,17 @@
 """MkDocs macros for project documentation."""
 
+from functools import partial
 from typing import Any
 
 from docs_macros.adr import adr_metadata, example_code, universe_metadata
 from docs_macros.commands import command, http_example
 from docs_macros.compatibility import client_compatibility
-from docs_macros.decisions import Decision, decision_log
+from docs_macros.decisions import decision_log
 from docs_macros.environment import EnvironmentMacros, default_prefix_table
 from docs_macros.github import github_latest_release, github_stars
 from docs_macros.locations import CLIENT_COMPATIBILITY_PATH
 
-__all__ = ['CLIENT_COMPATIBILITY_PATH', 'Decision']
+__all__ = ['CLIENT_COMPATIBILITY_PATH']
 
 
 # @todo(roadmap-extracted-contributions): Include code-owned roadmap outcomes.
@@ -27,7 +28,7 @@ __all__ = ['CLIENT_COMPATIBILITY_PATH', 'Decision']
 #   - riddles-integration
 
 
-def _register_source_macros(env: Any, macros: EnvironmentMacros) -> None:
+def register_source_macros(env: Any, macros: EnvironmentMacros) -> None:
     env.macro(macros.source)
     env.macro(default_prefix_table)
     env.macro(macros.example_data)
@@ -38,10 +39,10 @@ def _register_source_macros(env: Any, macros: EnvironmentMacros) -> None:
     env.macro(github_latest_release)
 
 
-def _register_page_macros(env: Any, macros: EnvironmentMacros) -> None:
+def register_page_macros(env: Any, macros: EnvironmentMacros) -> None:
     env.macro(adr_metadata)
     env.macro(universe_metadata)
-    env.macro(decision_log)
+    env.macro(partial(decision_log, env.sparqld), 'decision_log')
     env.macro(http_example)
     env.macro(client_compatibility)
     env.macro(command)
@@ -52,5 +53,5 @@ def _register_page_macros(env: Any, macros: EnvironmentMacros) -> None:
 def define_env(env: Any) -> None:
     """Register documentation macros."""
     macros = EnvironmentMacros(env)
-    _register_source_macros(env, macros)
-    _register_page_macros(env, macros)
+    register_source_macros(env, macros)
+    register_page_macros(env, macros)
