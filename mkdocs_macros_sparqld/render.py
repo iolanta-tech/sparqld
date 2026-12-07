@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
-import json
-from typing import Literal
+from collections.abc import Iterator
+from typing import Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pyoxigraph import QueryBoolean, RdfFormat, Triple, serialize
+from pyoxigraph import QuerySolutions as OxigraphSolutions
 
 from mkdocs_macros_sparqld.table import SelectBindings, render_bindings
 
-_JSON_CONFIG = ConfigDict(extra='ignore')
+JSON_CONFIG = ConfigDict(extra='ignore')
 
 
 class Term(BaseModel):
     """One RDF term in a SPARQL JSON binding."""
 
-    model_config = _JSON_CONFIG
+    model_config = JSON_CONFIG
 
     term_type: Literal['uri', 'literal', 'bnode'] = Field(alias='type')
     lexical_form: str = Field(alias='value')
@@ -24,7 +26,7 @@ class Term(BaseModel):
 class AskResult(BaseModel):
     """SPARQL Query Results JSON for an ASK query."""
 
-    model_config = _JSON_CONFIG
+    model_config = JSON_CONFIG
 
     boolean: StrictBool
 
@@ -32,7 +34,7 @@ class AskResult(BaseModel):
 class QueryVariables(BaseModel):
     """Variable names projected by a SELECT query."""
 
-    model_config = _JSON_CONFIG
+    model_config = JSON_CONFIG
 
     variables: list[str] = Field(alias='vars')
 
@@ -40,7 +42,7 @@ class QueryVariables(BaseModel):
 class QuerySolutions(BaseModel):
     """Solution bindings for a SELECT query."""
 
-    model_config = _JSON_CONFIG
+    model_config = JSON_CONFIG
 
     bindings: list[dict[str, Term]]
 
@@ -48,7 +50,7 @@ class QuerySolutions(BaseModel):
 class SelectResult(BaseModel):
     """SPARQL Query Results JSON for a SELECT query."""
 
-    model_config = _JSON_CONFIG
+    model_config = JSON_CONFIG
 
     head: QueryVariables
     solutions: QuerySolutions = Field(alias='results')
@@ -72,22 +74,30 @@ class SelectResult(BaseModel):
         return SelectBindings(columns=list(self.head.variables), rows=self.rows())
 
 
-_JSON_RESULT: TypeAdapter[AskResult | SelectResult] = TypeAdapter(
-    AskResult | SelectResult,
-)
-BindingRows = list[dict[str, str]]
-QueryOutput = SelectBindings | BindingRows | bool | str
+QueryOutput = SelectBindings | bool | str
 
 
-def parse_result(content_type: str, body: str) -> QueryOutput:
-    """Parse a SPARQL response into bindings, a boolean, or Turtle text."""
-    if content_type == 'text/turtle':
-        return body.strip()
-
-    parsed = _JSON_RESULT.validate_python(json.loads(body))
-    if isinstance(parsed, AskResult):
-        return parsed.boolean
-    return parsed.bindings()
+def query_output(
+    output: OxigraphSolutions | QueryBoolean | Iterator[Triple],
+) -> QueryOutput:
+    """Convert a Python query result to a value for MkDocs templates."""
+    if isinstance(output, OxigraphSolutions):
+        columns = [projection.value for projection in output.variables]
+        rows = [
+            {
+                column: '' if term is None else term.value
+                for column, term in zip(
+                    columns,
+                    solution,
+                    strict=True,
+                )
+            }
+            for solution in output
+        ]
+        return SelectBindings(columns=columns, rows=rows)
+    if isinstance(output, QueryBoolean):
+        return bool(output)
+    return cast(bytes, serialize(output, format=RdfFormat.TURTLE)).decode().strip()
 
 
 def bindings_table(rows: SelectBindings | list[dict[str, str]]) -> str:
