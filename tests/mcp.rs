@@ -276,6 +276,65 @@ async fn mcp_loads_selected_configuration_and_watches_with_http_watch_disabled()
         assert!(Instant::now() < deadline, "the MCP dataset did not reload");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    fs::write(settings.join("custom.toml"), "directory = [").unwrap();
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    loop {
+        let response = query(&client, "ASK {}").await;
+        if response.is_error == Some(true) {
+            assert!(
+                response.content[0]
+                    .as_text()
+                    .unwrap()
+                    .text
+                    .contains("invalid configuration")
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the MCP server accepted malformed configuration"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let replacement = settings.join("replacement");
+    fs::create_dir(&replacement).unwrap();
+    write_turtle_source(&replacement.join("data.ttl"), "replacement");
+    write_turtle_source(&replacement.join("skipped.ttl"), "skipped");
+    fs::write(
+        settings.join("custom.toml"),
+        r#"directory = "replacement"
+patterns = ["skipped.ttl"]
+[http]
+watch = false"#,
+    )
+    .unwrap();
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    loop {
+        let response = query(
+            &client,
+            r#"ASK FROM NAMED <sparqld:data.ttl> { GRAPH <sparqld:data.ttl> { <urn:subject> <urn:predicate> "replacement" } }"#,
+        ).await;
+        if response
+            .structured_content
+            .as_ref()
+            .is_some_and(|value| value["boolean"] == true)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the MCP replacement dataset did not load"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let response = query(
+        &client,
+        r#"ASK FROM <sparqld:skipped.ttl> { <urn:subject> <urn:predicate> "skipped" }"#,
+    )
+    .await;
+    assert_eq!(response.structured_content.unwrap()["boolean"], false);
+
     complete_within(client.close_with_timeout(REQUEST_TIMEOUT))
         .await
         .unwrap();
