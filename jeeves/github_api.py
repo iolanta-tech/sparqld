@@ -19,34 +19,32 @@ from pydantic import (
 
 from github_repository import repository_path
 
-_API_ROOT = 'https://api.github.com/repos'
-_REQUEST_TIMEOUT_SECONDS = 15
-_GitHubPage = Annotated[
-    str, StringConstraints(pattern=r'^https://github[.]com/[^\s]+$')
-]
+API_ROOT = 'https://api.github.com/repos'
+REQUEST_TIMEOUT_SECONDS = 15
+GitHubPage = Annotated[str, StringConstraints(pattern=r'^https://github[.]com/[^\s]+$')]
 
 
-class _Repository(BaseModel):
+class Repository(BaseModel):
     html_url: str
     stargazers_count: int = Field(ge=0, strict=True)
 
 
-class _Release(BaseModel):
+class Release(BaseModel):
     tag_name: str = Field(min_length=1)
-    html_url: _GitHubPage
+    html_url: GitHubPage
     published_at: AwareDatetime
 
     def record(self) -> dict[str, str]:
         return {
             'tag': self.tag_name,
             'url': self.html_url,
-            'publishedAt': _utc_timestamp(self.published_at),
+            'publishedAt': utc_timestamp(self.published_at),
         }
 
 
-class _Commit(BaseModel):
+class Commit(BaseModel):
     sha: str = Field(pattern=r'^[a-f0-9]{40}$')
-    html_url: _GitHubPage
+    html_url: GitHubPage
     committed_at: AwareDatetime = Field(
         validation_alias=AliasPath('commit', 'committer', 'date'),
     )
@@ -55,23 +53,25 @@ class _Commit(BaseModel):
         return {
             'sha': self.sha,
             'url': self.html_url,
-            'committedAt': _utc_timestamp(self.committed_at),
+            'committedAt': utc_timestamp(self.committed_at),
         }
 
 
 def fetch_snapshot(repository: str) -> dict:
-    metadata = _Repository.model_validate_json(_get(f'{_API_ROOT}/{repository}'))
+    metadata = Repository.model_validate_json(
+        fetch_response(f'{API_ROOT}/{repository}')
+    )
     canonical = repository_path(metadata.html_url)
     if canonical is None:
         raise ValueError(f'Invalid GitHub repository URL: {metadata.html_url}')
-    canonical_endpoint = f'{_API_ROOT}/{canonical}'
-    release = _latest_release(canonical_endpoint)
-    commit = _latest_commit(canonical_endpoint)
+    canonical_endpoint = f'{API_ROOT}/{canonical}'
+    release = latest_release(canonical_endpoint)
+    commit = latest_commit(canonical_endpoint)
     snapshot = {
         '@id': metadata.html_url,
         '@type': 'schema:SoftwareSourceCode',
         'stars': metadata.stargazers_count,
-        'observedAt': _utc_timestamp(datetime.now(UTC)),
+        'observedAt': utc_timestamp(datetime.now(UTC)),
     }
     if release is not None:
         snapshot['latestRelease'] = release.record()
@@ -80,19 +80,21 @@ def fetch_snapshot(repository: str) -> dict:
     return snapshot
 
 
-def _latest_release(endpoint: str) -> _Release | None:
+def latest_release(endpoint: str) -> Release | None:
     try:
-        return _Release.model_validate_json(_get(f'{endpoint}/releases/latest'))
+        return Release.model_validate_json(
+            fetch_response(f'{endpoint}/releases/latest')
+        )
     except HTTPError as error:
         if error.code != HTTPStatus.NOT_FOUND:
             raise
         return None
 
 
-def _latest_commit(endpoint: str) -> _Commit | None:
+def latest_commit(endpoint: str) -> Commit | None:
     try:
-        commits = TypeAdapter(list[_Commit]).validate_json(
-            _get(f'{endpoint}/commits?per_page=1')
+        commits = TypeAdapter(list[Commit]).validate_json(
+            fetch_response(f'{endpoint}/commits?per_page=1')
         )
     except HTTPError as error:
         if error.code != HTTPStatus.CONFLICT:
@@ -101,7 +103,7 @@ def _latest_commit(endpoint: str) -> _Commit | None:
     return next(iter(commits), None)
 
 
-def _get(url: str) -> bytes:
+def fetch_response(url: str) -> bytes:
     request = Request(
         url,
         headers={
@@ -110,11 +112,11 @@ def _get(url: str) -> bytes:
             'X-GitHub-Api-Version': '2022-11-28',
         },
     )
-    with urlopen(request, timeout=_REQUEST_TIMEOUT_SECONDS) as response:
+    with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
         return response.read()
 
 
-def _utc_timestamp(timestamp: datetime) -> str:
+def utc_timestamp(timestamp: datetime) -> str:
     return (
         timestamp.astimezone(UTC).isoformat(timespec='seconds').replace('+00:00', 'Z')
     )
