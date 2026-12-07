@@ -11,7 +11,7 @@
       
       
       
-        <link rel="prev" href="../">
+        <link rel="prev" href="../python/">
       
       
         <link rel="next" href="../../../project/">
@@ -1632,6 +1632,8 @@
       
         
       
+        
+      
     
     
     
@@ -1689,6 +1691,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../python/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -4151,28 +4181,28 @@
 <h1 id="mkdocs"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.029 18.772.777 1.166-5.417 2.709L0 16.451V4.063l5.417-2.709 5.298 7.948 7.867-5.24L24 1.354V16.84l-5.417 2.709zm2.023-13.827v13.253l3.949-1.975V2.97zM5.076 2.642 1.458 4.45 12.73 21.358l3.618-1.809z"/></svg></span> MkDocs</h1>
 <p><a href="https://pypi.org/project/mkdocs-macros-sparqld/"><code>mkdocs-macros-sparqld</code></a> is an
 <a href="https://mkdocs-macros-plugin.readthedocs.io/">mkdocs-macros</a> pluglet. During
-<code>mkdocs build</code> or <code>mkdocs serve</code> it starts a read-only <code>sparqld</code> endpoint over a
-configured directory and expands SPARQL macros into the rendered pages.</p>
+<code>mkdocs build</code> or <code>mkdocs serve</code> it opens a read-only sparqld dataset and
+expands SPARQL macros into the rendered pages.</p>
 <p>This documentation site uses the pluglet for its live SPARQL examples.</p>
 <h2 id="install"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 5v6h1.17L12 13.17 9.83 11H11V5zm2-2H9v6H5l7 7 7-7h-4zm4 15H5v2h14z"/></svg></span> Install</h2>
 <div class="highlight"><pre><span></span><code><span class="go">pip install mkdocs-macros-sparqld</span>
 </code></pre></div>
-<p>Also install the <a href="https://crates.io/crates/sparqld"><code>sparqld</code></a> binary and keep it
-on <code>PATH</code> unless you override <code>extra.sparqld.binary</code> below.</p>
 <h2 id="required-configuration"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 2a2 2 0 0 0-2 2v16c0 1.11.89 2 2 2h6v-2H6V4h7v5h5v3h2V8l-6-6m4 12a.26.26 0 0 0-.26.21l-.19 1.32c-.3.13-.59.29-.85.47l-1.24-.5c-.11 0-.24 0-.31.13l-1 1.73c-.06.11-.04.24.06.32l1.06.82a4.2 4.2 0 0 0 0 1l-1.06.82a.26.26 0 0 0-.06.32l1 1.73c.06.13.19.13.31.13l1.24-.5c.26.18.54.35.85.47l.19 1.32c.02.12.12.21.26.21h2c.11 0 .22-.09.24-.21l.19-1.32c.3-.13.57-.29.84-.47l1.23.5c.13 0 .26 0 .33-.13l1-1.73a.26.26 0 0 0-.06-.32l-1.07-.82c.02-.17.04-.33.04-.5s-.01-.33-.04-.5l1.06-.82a.26.26 0 0 0 .06-.32l-1-1.73c-.06-.13-.19-.13-.32-.13l-1.23.5c-.27-.18-.54-.35-.85-.47l-.19-1.32A.236.236 0 0 0 20 14m-1 3.5c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5c-.84 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5"/></svg></span> Required configuration</h2>
 <p>Register the pluglet with mkdocs-macros:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">plugins</span><span class="p">:</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">macros</span><span class="p">:</span>
 <span class="w">      </span><span class="nt">modules</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">mkdocs_macros_sparqld</span><span class="p p-Indicator">]</span>
 </code></pre></div>
-<p>Nothing else is required when <code>sparqld</code> is on <code>PATH</code> and the served tree is the
-project's <code>docs/</code> directory.</p>
+<p>The pluglet reads <code>sparqld.toml</code> next to <code>mkdocs.yml</code> when present. If that
+file omits <code>directory</code>, the pluglet uses the directory containing the file.
+Without a configuration file, it uses the MkDocs documentation directory.
+In that case, sparqld also reads a <code>sparqld.toml</code> in the documentation
+directory if present.</p>
 <h2 id="optional-customization"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M8 13c-1.86 0-3.41 1.28-3.86 3H2v2h2.14c.45 1.72 2 3 3.86 3s3.41-1.28 3.86-3H22v-2H11.86c-.45-1.72-2-3-3.86-3m0 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2M19.86 6c-.45-1.72-2-3-3.86-3s-3.41 1.28-3.86 3H2v2h10.14c.45 1.72 2 3 3.86 3s3.41-1.28 3.86-3H22V6zM16 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2"/></svg></span> Optional customization</h2>
 <p>Override defaults under <code>extra.sparqld</code> only when you need them:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">extra</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">sparqld</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">directory</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">data</span><span class="w">                    </span><span class="c1"># default: docs</span>
-<span class="w">    </span><span class="nt">binary</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">target/debug/sparqld</span><span class="w">       </span><span class="c1"># default: sparqld on PATH</span>
+<span class="w">    </span><span class="nt">directory</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">data</span>
 </code></pre></div>
 <table>
 <thead>
@@ -4184,14 +4214,24 @@ project's <code>docs/</code> directory.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>directory</code></td>
-<td><code>docs</code></td>
-<td>The RDF tree is not <code>docs/</code> (for example <code>data/</code>)</td>
+<td><code>config</code></td>
+<td><code>sparqld.toml</code></td>
+<td>Select a configuration file relative to the MkDocs project root.</td>
 </tr>
 <tr>
-<td><code>binary</code></td>
-<td><code>sparqld</code></td>
-<td>The executable is not on <code>PATH</code>, or you want a project-local build such as <code>target/debug/sparqld</code></td>
+<td><code>directory</code></td>
+<td>Configuration file or MkDocs documentation directory</td>
+<td>Override the source directory.</td>
+</tr>
+<tr>
+<td><code>patterns</code></td>
+<td>Configuration file</td>
+<td>Select source files with glob patterns.</td>
+</tr>
+<tr>
+<td><code>query_timeout</code></td>
+<td>Configuration file</td>
+<td>Set the query time limit in seconds.</td>
 </tr>
 </tbody>
 </table>
@@ -4223,11 +4263,31 @@ dict per row, keys are variable names).</p>
 <tr>
 <td>Alpha Centauri</td>
 </tr>
+<tr>
+<td>Alpha Centauri</td>
+</tr>
 </tbody>
 </table>
 <h3 id="stored_sparql"><code>stored_sparql</code></h3>
 <p>Run a <code>.rq</code> file whose path is relative to the MkDocs project root (the
-directory that contains <code>mkdocs.yml</code>).</p>
+directory that contains <code>mkdocs.yml</code>). Save this example as <code>docs/queries/names.rq</code>:</p>
+<div class="admonition example">
+<p class="admonition-title">names.rq<span class="example-source-link" markdown><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg></span> <a href="https://github.com/iolanta-tech/sparqld/blob/main/docs/queries/names.rq"><code>names.rq</code></a></span></p>
+<div class="highlight"><pre><span></span><code><span class="k">PREFIX</span> <span class="nn">schema</span><span class="p">:</span> <span class="nl">&lt;https://schema.org/&gt;</span>
+
+<span class="k">SELECT</span> <span class="k">DISTINCT</span> <span class="nv">?subject</span> <span class="nv">?name</span>
+<span class="k">WHERE</span> <span class="p">{</span>
+  <span class="k">VALUES</span> <span class="nv">?subject</span> <span class="p">{</span>
+    <span class="nl">&lt;http://dbpedia.org/resource/Alpha_Centauri&gt;</span>
+    <span class="nl">&lt;http://dbpedia.org/resource/Centaurus&gt;</span>
+    <span class="nl">&lt;http://dbpedia.org/resource/Proxima_Centauri_b&gt;</span>
+  <span class="p">}</span>
+  <span class="nv">?subject</span> <span class="nn">schema</span><span class="p">:</span><span class="nt">name</span> <span class="nv">?name</span> <span class="p">.</span>
+  <span class="k">FILTER</span><span class="p">(</span><span class="nv">?name</span> <span class="k">IN</span> <span class="p">(</span><span class="s">&quot;Alpha Centauri&quot;</span><span class="p">,</span> <span class="s">&quot;Centaurus&quot;</span><span class="p">,</span> <span class="s">&quot;Proxima Centauri b&quot;</span><span class="p">))</span>
+<span class="p">}</span>
+<span class="k">ORDER BY</span> <span class="nv">?subject</span>
+</code></pre></div>
+</div>
 <div class="highlight"><pre><span></span><code>{{ stored_sparql(&#39;docs/queries/names.rq&#39;) | sparql_table }}
 </code></pre></div>
 <table>
@@ -4258,11 +4318,14 @@ directory that contains <code>mkdocs.yml</code>).</p>
 <div class="highlight"><pre><span></span><code>{{ stored_sparql(&#39;docs/queries/names.rq&#39;) | sparql_table }}
 </code></pre></div>
 <h2 id="programmatic-helpers"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M8 3a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2H3v2h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h2v-2H8v-5a2 2 0 0 0-2-2 2 2 0 0 0 2-2V5h2V3m6 0a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1v2h-1a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-2v-2h2v-5a2 2 0 0 1 2-2 2 2 0 0 1-2-2V5h-2V3z"/></svg></span> Programmatic helpers</h2>
-<p>A local MkDocs macros module can reuse the same endpoint:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">mkdocs_macros_sparqld</span><span class="w"> </span><span class="kn">import</span> <span class="n">ensure_endpoint</span><span class="p">,</span> <span class="n">run_query</span>
+<p>A local MkDocs macros module can query the shared <code>env.sparqld</code> instance:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 
-<span class="n">endpoint</span> <span class="o">=</span> <span class="n">ensure_endpoint</span><span class="p">()</span>
-<span class="n">content_type</span><span class="p">,</span> <span class="n">body</span> <span class="o">=</span> <span class="n">run_query</span><span class="p">(</span><span class="s1">&#39;ASK { ?s ?p ?o }&#39;</span><span class="p">)</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">define_env</span><span class="p">(</span><span class="n">env</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="nd">@env</span><span class="o">.</span><span class="n">macro</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">has_data</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>  <span class="c1"># noqa: WPS430</span>
+        <span class="k">return</span> <span class="nb">bool</span><span class="p">(</span><span class="n">env</span><span class="o">.</span><span class="n">sparqld</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s1">&#39;ASK { ?s ?p ?o }&#39;</span><span class="p">))</span>
 </code></pre></div>
 
 
