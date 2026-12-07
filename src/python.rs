@@ -136,7 +136,7 @@ impl NativeSparqld {
         let timeout = query_timeout
             .map(Duration::try_from_secs_f64)
             .transpose()
-            .map_err(value_error)?;
+            .map_err(|error| value_error(format!("invalid query_timeout: {error}")))?;
         if let Some(timeout) = timeout {
             if timeout.is_zero() {
                 return Err(value_error("query_timeout must be positive"));
