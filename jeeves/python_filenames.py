@@ -9,8 +9,8 @@ import sh
 from jeeves.findings import relative_path
 from jeeves.repository import PROJECT_ROOT, SH_CWD
 
-_DUNDER_MODULE = re.compile(r'__[^_](?:.*[^_])?__')
-_PYTHON_SUFFIXES = ('.py', '.pyi')
+DUNDER_MODULE = re.compile(r'__[^_](?:.*[^_])?__')
+PYTHON_SUFFIXES = ('.py', '.pyi')
 
 
 def findings(changed_paths: set[str] | None = None) -> list[str]:
@@ -28,9 +28,9 @@ def invalid_paths(filenames: Iterable[str]) -> Iterable[str]:
     for filename in filenames:
         path = Path(filename)
         if (
-            path.suffix in _PYTHON_SUFFIXES
+            path.suffix in PYTHON_SUFFIXES
             and path.stem.startswith('_')
-            and not _DUNDER_MODULE.fullmatch(path.stem)
+            and not DUNDER_MODULE.fullmatch(path.stem)
         ):
             yield relative_path(filename)
 
