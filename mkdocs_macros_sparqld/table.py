@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, TypeAdapter, field_validator
 
-_BINDING_ROWS = TypeAdapter(list[dict[str, str]])
+BINDING_ROWS = TypeAdapter(list[dict[str, str]])
 
 
 class BindingTable(BaseModel):
@@ -16,7 +16,7 @@ class BindingTable(BaseModel):
     @classmethod
     def require_binding_rows(cls, rows: object) -> list[dict[str, str]]:
         """Require a list of string-keyed binding rows."""
-        return _BINDING_ROWS.validate_python(rows)
+        return BINDING_ROWS.validate_python(rows)
 
 
 class SelectBindings(BaseModel):
@@ -26,7 +26,7 @@ class SelectBindings(BaseModel):
     rows: list[dict[str, str]]
 
 
-def _table_columns(rows: list[dict[str, str]]) -> list[str]:
+def table_columns(rows: list[dict[str, str]]) -> list[str]:
     columns = list(rows[0].keys())
     for row in rows[1:]:
         for key in row:
@@ -35,7 +35,7 @@ def _table_columns(rows: list[dict[str, str]]) -> list[str]:
     return columns
 
 
-def _table_lines(
+def table_lines(
     columns: list[str],
     rows: list[dict[str, str]],
 ) -> list[str]:
@@ -55,5 +55,5 @@ def render_bindings(columns: list[str], rows: list[dict[str, str]]) -> str:
     if not columns:
         if not binding_rows:
             return ''
-        columns = _table_columns(binding_rows)
-    return '\n'.join(_table_lines(columns, binding_rows))
+        columns = table_columns(binding_rows)
+    return '\n'.join(table_lines(columns, binding_rows))
