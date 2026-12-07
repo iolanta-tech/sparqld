@@ -15,8 +15,8 @@ description: Build-time sparqld queries for MkDocs through the mkdocs-macros-spa
 
 [`mkdocs-macros-sparqld`](https://pypi.org/project/mkdocs-macros-sparqld/) is an
 [mkdocs-macros](https://mkdocs-macros-plugin.readthedocs.io/) pluglet. During
-`mkdocs build` or `mkdocs serve` it opens a read-only dataset through the [RDFLib](https://rdflib.readthedocs.io/)
-store and expands SPARQL macros into the rendered pages.
+`mkdocs build` or `mkdocs serve` it opens a read-only sparqld dataset and
+expands SPARQL macros into the rendered pages.
 
 This documentation site uses the pluglet for its live SPARQL examples.
 
