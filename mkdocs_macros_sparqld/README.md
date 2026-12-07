@@ -13,7 +13,7 @@ Full documentation:
 pip install mkdocs-macros-sparqld
 ```
 
-The pluglet opens a read-only RDFLib dataset backed by sparqld.
+The pluglet opens a read-only dataset with the sparqld Python API.
 
 ## Configuration
 
@@ -25,9 +25,10 @@ plugins:
       modules: [mkdocs_macros_sparqld]
 ```
 
-The pluglet reads `sparqld.toml` next to `mkdocs.yml`. If the file is missing,
-the pluglet creates it with `directory = "docs"`. It uses the file's source
-settings and uses `docs/` if the file omits `directory`. The pluglet loads the
+The pluglet reads `sparqld.toml` next to `mkdocs.yml` when present. If the file
+omits `directory`, it uses the directory containing that file. Without a
+configuration file, it uses the MkDocs documentation directory. The pluglet
+also reads a `sparqld.toml` in that directory if present. The pluglet loads the
 dataset once per build.
 
 Optional overrides under `extra.sparqld`:
@@ -38,8 +39,8 @@ extra:
     directory: data                    # overrides sparqld.toml for MkDocs
 ```
 
-If you set `extra.sparqld.directory`, the pluglet uses it to seed a new
-`sparqld.toml`. An existing file keeps its contents.
+You can also set `config`, `patterns`, and `query_timeout` under
+`extra.sparqld`. See the [MkDocs integration reference](https://sparqld.iolanta.tech/reference/integrations/mkdocs/).
 
 ## Macros and filters
 
