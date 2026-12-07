@@ -21,7 +21,7 @@ class EnvironmentMacros:
     """Expose project-aware macros to MkDocs."""
 
     def __init__(self, env: Any) -> None:
-        self._env = env
+        self.environment = env
 
     def source(self, path: str | Path, indent: int = 0, title: str = 'Source') -> str:
         """Render any project file as an example admonition."""
@@ -33,7 +33,7 @@ class EnvironmentMacros:
             Path(path),
             indent,
             title,
-            repository_url(self._env),
+            repository_url(self.environment),
         )
 
     def example_data(self, name: str, indent: int = 0, title: str = 'Source') -> str:
@@ -46,7 +46,7 @@ class EnvironmentMacros:
             Path('docs/results') / name,
             indent,
             title,
-            repository_url(self._env),
+            repository_url(self.environment),
         )
 
     def client_data(
@@ -61,12 +61,12 @@ class EnvironmentMacros:
             Path('docs/reference/clients') / name,
             indent,
             title,
-            repository_url(self._env),
+            repository_url(self.environment),
         )
 
     def agent_conversation(self, name: str) -> str:
         prompt_path, response_path = conversation_paths(name)
-        repo_url = repository_url(self._env)
+        repo_url = repository_url(self.environment)
         prompt = agent_message('You', 'agent-user', prompt_path, name, repo_url)
         response = agent_message(
             'Codex',
@@ -79,16 +79,16 @@ class EnvironmentMacros:
 
     def directory_tree(self, directory: str | Path) -> str:
         root = (ROOT_DIR / directory).resolve()
-        _validate_directory(root, directory)
-        return _render_directory_tree(root, repository_url(self._env))
+        validate_directory(root, directory)
+        return render_directory_tree(root, repository_url(self.environment))
 
 
 def default_prefix_table() -> str:
     """Render SPARQL prefixes from the canonical default context."""
-    return _render_prefix_table(_default_prefixes())
+    return render_prefix_table(default_prefixes())
 
 
-def _default_prefixes() -> list[tuple[str, str]]:
+def default_prefixes() -> list[tuple[str, str]]:
     context_file = ROOT_DIR / 'docs' / 'contexts' / 'v1.yamlld'
     document = YAML(typ='safe').load(context_file.read_text())
     return [
@@ -98,24 +98,24 @@ def _default_prefixes() -> list[tuple[str, str]]:
     ]
 
 
-def _render_prefix_table(prefixes: list[tuple[str, str]]) -> str:
+def render_prefix_table(prefixes: list[tuple[str, str]]) -> str:
     rows = ['| Prefix | Expanded value |', '| --- | --- |']
-    rows.extend(_prefix_row(prefix, iri) for prefix, iri in prefixes)
+    rows.extend(prefix_row(prefix, iri) for prefix, iri in prefixes)
     return '\n'.join(rows)
 
 
-def _prefix_row(prefix: str, iri: str) -> str:
+def prefix_row(prefix: str, iri: str) -> str:
     return f'| [`{prefix}:`]({iri}) | `{iri}` |'
 
 
-def _validate_directory(root: Path, directory: str | Path) -> None:
+def validate_directory(root: Path, directory: str | Path) -> None:
     if not root.is_relative_to(ROOT_DIR):
         raise ValueError(f'Invalid directory path: {directory}')
     if not root.is_dir():
         raise ValueError(f'Directory does not exist: {directory}')
 
 
-def _render_directory_tree(root: Path, repo_url: str) -> str:
+def render_directory_tree(root: Path, repo_url: str) -> str:
     directory_url = github_url(root.relative_to(ROOT_DIR), repo_url, directory=True)
     lines = [f':material-folder: **[`{root.name}/`]({directory_url})**  ']
     append_directory(lines, root, 0, repo_url)
