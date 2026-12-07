@@ -372,7 +372,7 @@ wheels = [
 
 [[package]]
 name = "mkdocs-macros-sparqld"
-version = "0.3.2"
+version = "0.3.3"
 source = { editable = "." }
 dependencies = [
     { name = "mkdocs-macros-plugin" },
