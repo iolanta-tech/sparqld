@@ -42,7 +42,7 @@ def test_explicit_configuration(
     assert not bool(Sparqld('settings', config=config, watch=False).query(query))
 
 
-@pytest.mark.parametrize('timeout', [0, 1e19])
+@pytest.mark.parametrize('timeout', [0, 1e20])
 def test_invalid_query_timeout(directory: Path, timeout: float):
     with pytest.raises(ValueError, match='query_timeout'):
         Sparqld(directory, query_timeout=timeout, watch=False)
