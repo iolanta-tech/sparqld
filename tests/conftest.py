@@ -12,8 +12,8 @@ from serving import (
     SERVER_LOG_NAME,
     WAIT_SECONDS,
     Server,
-    _available_port,
-    _launch,
+    available_port,
+    launch,
 )
 
 
@@ -37,19 +37,19 @@ def endpoint(
 ) -> Iterator[str]:
     """Serve the documentation dataset with the current checkout."""
     logs = tmp_path_factory.mktemp('documentation-endpoint')
-    port = _available_port()
-    with _launch(
+    port = available_port()
+    with launch(
         sparqld_binary,
         logs / SERVER_LOG_NAME,
         port,
         ('http', '--host', '127.0.0.1', '--port', str(port), '--no-watch'),
         working_directory=ROOT,
     ) as server:
-        _wait_for_endpoint(server)
+        wait_for_endpoint(server)
         yield server.endpoint
 
 
-def _wait_for_endpoint(server: Server) -> None:
+def wait_for_endpoint(server: Server) -> None:
     deadline = time.monotonic() + WAIT_SECONDS
     while time.monotonic() < deadline:
         assert server.process.poll() is None, 'sparqld exited before serving HTTP'
