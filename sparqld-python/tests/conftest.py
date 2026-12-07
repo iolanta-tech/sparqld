@@ -1,8 +1,7 @@
 from pathlib import Path
 
 import pytest
-from rdflib import Dataset
-from sparqld import open_dataset
+from sparqld import Sparqld
 
 
 @pytest.fixture
@@ -17,7 +16,5 @@ def directory(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def dataset(directory: Path, request: pytest.FixtureRequest) -> Dataset:
-    opened = open_dataset(directory, watch=False)
-    request.addfinalizer(opened.close)
-    return opened
+def dataset(directory: Path) -> Sparqld:
+    return Sparqld(directory, watch=False)
