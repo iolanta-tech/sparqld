@@ -1,9 +1,9 @@
-from rdflib import Literal, URIRef
+from pyoxigraph import Literal, NamedNode
 
-SUBJECT = URIRef('urn:subject')
-PREDICATE = URIRef('urn:value')
-FIRST_GRAPH = URIRef('sparqld:first.ttl')
-SECOND_GRAPH = URIRef('sparqld:second.ttl')
-BONJOUR = Literal('bonjour', lang='fr')
+SUBJECT = NamedNode('urn:subject')
+PREDICATE = NamedNode('urn:value')
+FIRST_GRAPH = NamedNode('sparqld:first.ttl')
+SECOND_GRAPH = NamedNode('sparqld:second.ttl')
+BONJOUR = Literal('bonjour', language='fr')
 ANSWER = 42
 INTEGER = Literal(ANSWER)
