@@ -162,6 +162,9 @@ is needed, and includes `*.yamlld` in directory discovery. When passing a
 directory, verify coverage with `yamllint -c <configuration> --list-files
 <directory>` first.
 
+For Markdown, extract the frontmatter to a temporary file and lint only that:
+yamllint also reads the page body and reports a false syntax error.
+
 If yamllint is unavailable, use `uvx --from yamllint yamllint` with the same
 arguments. If neither executable is available, report the prerequisite and
 resolve installation through the environment's package-management workflow
