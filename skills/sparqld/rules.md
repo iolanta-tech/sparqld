@@ -10,6 +10,10 @@
 **LD03**: Prefer compact terms expanded by the context for reusable vocabulary values.
 
 **LD04**: Prefer a registered context IRI over its local file path.
+  To register a project context, add
+  `$type: http://www.w3.org/ns/json-ld#Context` and
+  `http://schema.org/contentUrl: {$id: <IRI>}` beside `@context` in its file.
+  Use an IRI that the project owns.
 
 **LD05**: Give domain entities stable identifiers independent of source filenames and
   locations. A document identifier may identify the document itself. Mint an
